@@ -1,0 +1,45 @@
+"""Settings, read once from .env."""
+import os
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+
+TZ = ZoneInfo("Asia/Kolkata")
+
+
+def env(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip()
+
+
+SARVAM_API_KEY = env("SARVAM_API_KEY")
+LLM_MODEL = env("DIDI_LLM_MODEL", "sarvam-105b")
+DIDI_TOOL_KEY = env("DIDI_TOOL_KEY", "change-me-didi-key")
+PUBLIC_BASE_URL = env("PUBLIC_BASE_URL")
+DB_PATH = Path(env("DIDI_DB_PATH", str(ROOT / "data" / "didi.db")))
+
+# Sarvam Voice Agents platform (outbound calls + inbound caller lookup)
+SARVAM_WORKSPACE_API_KEY = env("SARVAM_WORKSPACE_API_KEY")
+SARVAM_ORG_ID = env("SARVAM_ORG_ID")
+SARVAM_WORKSPACE_ID = env("SARVAM_WORKSPACE_ID")
+SARVAM_AGENT_ID = env("SARVAM_AGENT_ID")
+SARVAM_AGENT_VERSION = env("SARVAM_AGENT_VERSION")
+SARVAM_CONNECTION_ID = env("SARVAM_CONNECTION_ID")
+SARVAM_AGENT_PHONE = env("SARVAM_AGENT_PHONE")
+SARVAM_DEPLOYMENT_ID = env("SARVAM_DEPLOYMENT_ID")
+
+# WhatsApp Cloud API
+WHATSAPP_TOKEN = env("WHATSAPP_TOKEN")
+WHATSAPP_PHONE_NUMBER_ID = env("WHATSAPP_PHONE_NUMBER_ID")
+WHATSAPP_VERIFY_TOKEN = env("WHATSAPP_VERIFY_TOKEN", "didi-verify")
+
+# Business rules that are not per-seller
+MIN_SHELF_DAYS_AT_SALE = 3      # never sell a batch that expires within this many days
+LOW_STOCK_DAYS = 5              # plan a new batch when stock covers fewer days than this
+TARGET_COVER_DAYS = 21          # a new batch should cover about this many days of sales
+SELL_RATE_WINDOW_DAYS = 14      # days of history used to estimate the selling rate
+EXPIRY_WARNING_DAYS = 7         # mention batches expiring within this many days
+PAYMENT_OVERDUE_DAYS = 3        # unpaid orders older than this get a reminder

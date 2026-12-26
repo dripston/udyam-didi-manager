@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Udyam Didi: design sheet v3 (pixel)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Press+Start+2P&family=VT323&family=Baloo+2:wght@500;600;700;800&family=Mukta:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;600&family=Noto+Sans+Tamil:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* ================= DESIGN TOKENS (the app copies this block) ================= */
+:root{
+  /* Neutrals */
+  --ink:#2B1D14;  --ink-2:#6B5747;  --ink-3:#A08D7C;
+  --paper:#FBF6EC; --paper-2:#F3EAD8; --surface:#FFFFFF; --line:#EADFCB;
+  /* Meaning colours (same jobs as v1) */
+  --mehendi:#3D6B35; --mehendi-lt:#6FA05F; --mehendi-soft:#E4EFDF;
+  --haldi:#F2B705;   --haldi-dk:#C48F00;   --haldi-soft:#FDF1C7;
+  --mirchi:#C62828;  --mirchi-dk:#8E1B1B;  --mirchi-soft:#FBE3E1;
+  --amchur:#D9822B;  --amchur-text:#9A5410; --amchur-soft:#FCEBD6;
+  --neel:#2E4A8B;    --neel-lt:#5B7BC4;    --neel-soft:#E2E8F5;
+  --mitti:#8B5A2B;   --mitti-lt:#B07A45;   /* clay: diya, gullak, wood */
+  /* Type */
+  --font-pixel:"Pixelify Sans","Baloo 2",system-ui,sans-serif;  /* section titles + short Latin words (never numbers) */
+  --font-num:"VT323","Pixelify Sans",monospace;                  /* every number: rupees, XP, counts, levels */
+  --font-hud:"Press Start 2P",monospace;                          /* tiny HUD tags: LV, XP */
+  --font-display:"Baloo 2","Mukta",system-ui,sans-serif;          /* labels & headings in ANY script */
+  --font-body:"Mukta","Noto Sans Kannada","Noto Sans Tamil",system-ui,sans-serif;
+  /* Pixel geometry: everything snaps to 4 px "pixels" */
+  --px:4px;
+  --border:3px solid var(--ink);
+  --drop:4px 4px 0 0 var(--ink);           /* hard shadow, no blur */
+  --tap:48px;
+}
+
+/* ================= PAGE ================= */
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--font-body);font-size:17px;line-height:1.6;
+  background-image:linear-gradient(var(--paper-2) 1px,transparent 1px),linear-gradient(90deg,var(--paper-2) 1px,transparent 1px);background-size:16px 16px}
+.wrap{max-width:1180px;margin:0 auto;padding:40px 24px 120px}
+h1{font:700 56px/1 var(--font-pixel);margin:0 0 12px;letter-spacing:1px}
+h2{font:700 32px/1.1 var(--font-pixel);margin:88px 0 8px;display:flex;align-items:center;gap:14px}
+h2 .n{font:400 12px var(--font-hud);background:var(--ink);color:var(--haldi);padding:8px 10px}
+h3{font:700 20px/1.3 var(--font-display);margin:0 0 4px}
+.lead{color:var(--ink-2);max-width:66ch;margin:0 0 24px}
+p{margin:0 0 12px}
+.tiny{font-size:14px} .muted{color:var(--ink-2)}
+code{font:500 13px ui-monospace,monospace;background:var(--paper-2);padding:1px 6px}
+.grid{display:grid;gap:20px} .g2{grid-template-columns:repeat(2,1fr)} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)} .g6{grid-template-columns:repeat(6,1fr)}
+@media (max-width:900px){.g2,.g3,.g4,.g6,.hero{grid-template-columns:1fr!important}}
+
+/* sprites: PNGs in design/pixel-art, made with pixel-art-studio + codixel.
+   Width must be a whole multiple of the sprite size (items 24, portraits 40x52, scenes 128x96). */
+.sprite{display:inline-block;line-height:0;vertical-align:middle}
+.sprite img{width:100%;height:auto;image-rendering:pixelated;display:block}
+.sprite.off img{filter:grayscale(1) brightness(.75);opacity:.35}
+.portrait-box{display:inline-block;line-height:0;background:var(--haldi-soft);border:3px solid var(--ink)}
+
+/* ================= PIXEL COMPONENTS ================= */
+.box{background:var(--surface);border:var(--border);box-shadow:var(--drop);padding:16px}
+.box.soft{box-shadow:none;border-color:var(--line)}
+.why{background:var(--surface);border:var(--border);border-left:12px solid var(--haldi);padding:12px 16px;color:var(--ink-2);font-size:16px;box-shadow:var(--drop)}
+.why b{color:var(--ink)}
+
+/* notched pixel button */
+.pbtn{min-height:var(--tap);display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:0 22px;border:0;cursor:pointer;
+  font:700 18px var(--font-display);color:#fff;background:var(--mehendi);position:relative;margin:4px;
+  box-shadow:-4px 0 0 0 var(--ink),4px 0 0 0 var(--ink),0 -4px 0 0 var(--ink),0 4px 0 0 var(--ink),inset 0 -6px 0 0 rgba(0,0,0,.25),inset 0 4px 0 0 rgba(255,255,255,.25)}
+.pbtn:active{transform:translateY(3px);box-shadow:-4px 0 0 0 var(--ink),4px 0 0 0 var(--ink),0 -4px 0 0 var(--ink),0 4px 0 0 var(--ink),inset 0 4px 0 0 rgba(0,0,0,.25)}
+.pbtn.sec{background:var(--surface);color:var(--ink)}
+.pbtn.danger{background:var(--mirchi)}
+.pbtn.voice{background:var(--neel)}
+.pbtn.gold{background:var(--haldi);color:var(--ink)}
+.pbtn[disabled]{background:var(--line);color:var(--ink-3);cursor:not-allowed}
+.pbtn .sprite{width:24px}
+
+/* RPG dialog box: how Didi talks on screen */
+.dialog{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:start;background:var(--surface);border:4px solid var(--ink);box-shadow:var(--drop),inset 0 0 0 4px var(--neel-soft);padding:14px}
+.dialog .portrait{background:var(--neel-soft);border:3px solid var(--ink);padding:4px}
+.dialog .who{font:700 15px var(--font-pixel);color:var(--neel);letter-spacing:1px}
+.dialog .txt{font:500 18px/1.5 var(--font-display)}
+.dialog .next{font:400 10px var(--font-hud);color:var(--ink-3);text-align:right;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* HUD */
+.hud{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.lv{font:400 11px var(--font-hud);background:var(--ink);color:var(--haldi);padding:8px 8px 6px}
+.xpbar{flex:1;min-width:160px;height:20px;background:var(--paper-2);border:3px solid var(--ink);position:relative}
+.xpbar > span{display:block;height:100%;background:repeating-linear-gradient(90deg,var(--haldi) 0 12px,var(--haldi-dk) 12px 16px)}
+.xpbar small{position:absolute;inset:0;display:grid;place-items:center;font:400 17px/1 var(--font-num)}
+.counter{display:inline-flex;align-items:center;gap:6px;font:400 30px/1 var(--font-num)}
+.counter .sprite{width:24px}
+
+/* chips */
+.chip{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;font:600 14px var(--font-display);border:2px solid var(--ink);white-space:nowrap;background:var(--surface)}
+.c-neel{background:var(--neel-soft);color:var(--neel);border-color:var(--neel)}
+.c-haldi{background:var(--haldi-soft);color:#6B4E00;border-color:var(--haldi-dk)}
+.c-mehendi{background:var(--mehendi-soft);color:var(--mehendi);border-color:var(--mehendi)}
+.c-mehendi-solid{background:var(--mehendi);color:#fff;border-color:var(--ink)}
+.c-grey{background:var(--paper-2);color:var(--ink-2);border-color:var(--ink-3)}
+.c-strike{background:var(--paper-2);color:var(--ink-3);border-color:var(--ink-3);text-decoration:line-through}
+.c-outline{background:transparent;color:var(--ink-2);border-color:var(--ink-3)}
+.c-claimed{background:var(--amchur-soft);color:var(--amchur-text);border:2px dashed var(--amchur)}
+.c-mirchi-solid{background:var(--mirchi);color:#fff;border-color:var(--ink)}
+.c-mirchi-out{color:var(--mirchi);border-color:var(--mirchi);text-decoration:line-through;background:#fff}
+.c-amchur{background:var(--amchur-soft);color:var(--amchur-text);border-color:var(--amchur)}
+
+/* jar meter = stock "health bar" made of jar segments */
+.jarbar{display:flex;gap:3px}
+.jarbar i{width:14px;height:20px;border:2px solid var(--ink);background:var(--paper-2)}
+.jarbar i.f{background:var(--mehendi-lt)} .jarbar.low i.f{background:var(--amchur)} .jarbar.crit i.f{background:var(--mirchi)}
+
+/* quest card */
+.quest{display:grid;grid-template-columns:48px 1fr auto;gap:12px;align-items:center;background:var(--surface);border:var(--border);box-shadow:var(--drop);padding:12px}
+.quest .sprite{width:48px}
+.quest .q{font:700 18px var(--font-display);line-height:1.25}
+.quest .sub{font-size:14px;color:var(--ink-2)}
+.quest .xp{font:400 10px var(--font-hud);color:var(--haldi-dk);background:var(--ink);padding:6px 6px 4px;white-space:nowrap}
+.quest.done{opacity:.6} .quest.done .q{text-decoration:line-through}
+.check{width:32px;height:32px;border:3px solid var(--ink);display:grid;place-items:center;background:var(--paper)}
+.quest.done .check{background:var(--mehendi);color:#fff;font-weight:800}
+
+/* urgent: deliberately NOT gamified */
+.urgent{background:var(--surface);border:4px solid var(--mirchi);box-shadow:4px 4px 0 0 var(--mirchi-dk);padding:0}
+.urgent .bar{background:var(--mirchi);color:#fff;padding:8px 14px;font:700 17px var(--font-display);display:flex;gap:8px;align-items:center}
+.urgent .in{padding:14px}
+
+/* inventory grid (Maal tab) */
+.inv{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;background:var(--mitti);border:var(--border);box-shadow:var(--drop);padding:10px}
+.slot{background:var(--mitti-lt);border:3px solid var(--ink);aspect-ratio:1;position:relative;display:grid;place-items:center;box-shadow:inset 3px 3px 0 rgba(0,0,0,.18)}
+.slot .sprite{width:72px}
+.slot .qty{position:absolute;right:5px;bottom:0;font:400 22px var(--font-num);color:#fff;text-shadow:2px 2px 0 var(--ink)}
+.slot.hold{background:var(--mirchi-soft);outline:3px dashed var(--mirchi);outline-offset:-8px}
+.slot.empty{background:#9b6a3b}
+
+/* badge medallion */
+.badge{text-align:center}
+.badge .medal{width:96px;height:96px;margin:0 auto 8px;background:var(--haldi-soft);border:4px solid var(--ink);box-shadow:var(--drop);display:grid;place-items:center;clip-path:polygon(25% 0,75% 0,100% 25%,100% 75%,75% 100%,25% 100%,0 75%,0 25%)}
+.badge .medal .sprite{width:48px}
+.badge.locked .medal{background:var(--paper-2);filter:grayscale(1);opacity:.5}
+.badge b{font:700 16px var(--font-display);display:block}
+
+/* swatches */
+.sw{border:var(--border);box-shadow:var(--drop);background:var(--surface)}
+.sw .c{height:84px;display:flex;align-items:flex-end;justify-content:space-between;padding:6px 10px;font:400 20px var(--font-num);border-bottom:3px solid var(--ink)}
+.sw .b{padding:10px 12px}
+.sw .name{font:700 18px var(--font-display)}
+.sw .use{font-size:14px;color:var(--ink-2)}
+.ratio{font:400 17px var(--font-num);background:rgba(255,255,255,.9);color:var(--ink);padding:0 6px}
+
+/* table */
+table.t{width:100%;border-collapse:collapse;background:var(--surface);border:var(--border);box-shadow:var(--drop)}
+table.t th,table.t td{padding:10px 12px;border-bottom:2px solid var(--line);text-align:left;vertical-align:middle;font-size:15px}
+table.t th{font:600 13px var(--font-pixel);letter-spacing:1px;background:var(--ink);color:var(--haldi);text-transform:uppercase}
+table.t td.k{font:500 13px ui-monospace,monospace;color:var(--ink-2)}
+table.t td.xpv,table.t td .xpv{font:400 26px/1 var(--font-num);color:var(--haldi-dk)}
+table.t td.lvn{font:400 26px/1 var(--font-num)}
+
+/* phone */
+.phone{width:350px;height:720px;background:var(--ink);padding:14px;margin:0 auto;box-shadow:8px 8px 0 rgba(43,29,20,.35)}
+.screen{width:100%;height:100%;background:var(--paper);display:flex;flex-direction:column;overflow:hidden;position:relative;border:3px solid #000}
+.ph-top{padding:12px 12px 8px;background:var(--neel);color:#fff;border-bottom:3px solid var(--ink)}
+.ph-top .row{display:flex;align-items:center;gap:10px}
+.ph-top .name{font:700 18px var(--font-display);line-height:1.1}
+.ph-top .lv{background:var(--haldi);color:var(--ink)}
+.ph-top .xpbar{border-color:#000;height:16px;margin-top:8px}
+.ph-scroll{flex:1;overflow:hidden;padding:10px;display:flex;flex-direction:column;gap:10px}
+.ph-scroll .quest{grid-template-columns:48px 1fr auto;padding:8px;gap:8px}
+.ph-scroll .quest .sprite{width:48px}
+.ph-scroll .quest .q{font-size:15px}
+.nav{display:grid;grid-template-columns:repeat(5,1fr);background:var(--surface);border-top:3px solid var(--ink)}
+.nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:60px;font:700 13px/1.1 var(--font-display);color:var(--ink-2);text-decoration:none;border-right:2px solid var(--line);position:relative}
+.nav a:last-child{border-right:0}
+.nav a .sprite{width:24px;margin-bottom:2px}
+.nav a.on{background:var(--haldi);color:var(--ink)}
+.nav a .dot{position:absolute;top:6px;right:12px;width:12px;height:12px;background:var(--mirchi);border:2px solid var(--ink)}
+.mic{position:absolute;right:12px;bottom:74px;width:64px;height:64px;background:var(--neel);border:3px solid var(--ink);box-shadow:var(--drop);display:grid;place-items:center}
+.mic .sprite{width:48px}
+
+/* order rows: every customer has a face */
+.order{display:grid;grid-template-columns:48px 1fr auto;gap:12px;align-items:center;background:var(--surface);border:var(--border);box-shadow:var(--drop);padding:10px 12px}
+.order .who{font:700 17px var(--font-display);line-height:1.2}
+.order .what{font-size:14px;color:var(--ink-2)}
+.order .amt{font:400 28px/1 var(--font-num);text-align:right}
+/* cast cards */
+.cast{text-align:center}
+.cast .portrait-box{margin-bottom:8px}
+.cast .role{font:400 9px var(--font-hud);color:var(--ink-3);letter-spacing:1px}
+
+/* tabs */
+.tab{display:grid;grid-template-columns:80px 1fr;gap:16px;background:var(--surface);border:var(--border);box-shadow:var(--drop);padding:16px}
+.tab .ic{background:var(--haldi-soft);border:3px solid var(--ink);padding:8px;height:80px;display:grid;place-items:center}
+.tab .ic .sprite{width:48px}
+.tab .hn{font:800 26px/1 var(--font-display)}
+.tab .gm{font:600 15px var(--font-pixel);color:var(--neel);margin-left:6px}
+.tab ul{margin:6px 0 8px;padding-left:20px;font-size:15.5px}
+.tab .api{font:500 12px ui-monospace,monospace;color:var(--neel)}
+.tag{font:400 9px var(--font-hud);color:var(--ink-3);letter-spacing:1px}
+
+.dodont{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.do,.dont{border:var(--border);box-shadow:var(--drop);padding:16px}
+.do{background:var(--mehendi-soft)} .dont{background:var(--mirchi-soft)}
+.do ul,.dont ul{margin:0;padding-left:20px}
+
+.stage{text-align:center}
+.stage .art{background:var(--paper-2);border:var(--border);box-shadow:var(--drop);padding:12px;display:flex;justify-content:center}
+.stage .art .sprite{width:256px;border:3px solid var(--ink)}
+.stage .lvname{font:700 18px var(--font-display);margin-top:10px}
+.stage .req{font:400 19px var(--font-num);color:var(--ink-2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- HERO -->
+<div class="grid hero" style="grid-template-columns:1.15fr .85fr;align-items:center;gap:40px">
+  <div>
+    <div class="hud" style="margin-bottom:18px"><span class="lv">DESIGN SHEET v3</span><span class="lv" style="background:var(--haldi);color:var(--ink)">PIXEL</span></div>
+    <h1>Udyam Didi</h1>
+    <p class="lead" style="font-size:19px">Her business becomes a game she is already playing: <b>every real thing she does</b> (packing an order, making a batch, answering the morning call) <b>moves her shop forward</b>. Pixel characters make it friendly, picture-first, and unlike any "sarkari app".</p>
+    <div class="dialog">
+      <div class="portrait"><span class="sprite" data-sprite="didi" style="width:80px"></span></div>
+      <div><div class="who">DIDI</div><div class="txt">Namaste Lakshmi ji! Aaj 3 kaam hain. Pehla: Meena ka order pack karna hai.</div><div class="next">▼ TAP</div></div>
+    </div>
+  </div>
+  <div class="box" style="text-align:center;padding:24px">
+    <div style="display:flex;justify-content:center;align-items:flex-start;gap:28px">
+      <div><span class="portrait-box" style="background:var(--neel-soft)"><span class="sprite" data-sprite="didi" style="width:120px"></span></span><div style="margin-top:10px"><span class="chip c-neel">Didi · AI</span></div></div>
+      <div><span class="portrait-box"><span class="sprite" data-sprite="lakshmi" style="width:120px"></span></span><div style="margin-top:10px"><span class="chip c-haldi">Lakshmi · seller</span></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- 01 -->
+<h2><span class="n">01</span>Why a game, and where it stops</h2>
+<p class="lead">This is not decoration. A game layer fixes real problems for this user, but only if it rewards the right things.</p>
+<div class="grid g3">
+  <div class="box"><h3>She sees progress</h3><p class="tiny muted">"Business growing" is abstract. A shop that turns from a mat into a cart into a stall is not. Her level is <b>her real business</b>, drawn.</p></div>
+  <div class="box"><h3>Good habits get a reward</h3><p class="tiny muted">The things that make a food business safe and steady (recording batches, checking UPI before calling it paid, answering complaints) earn the most XP.</p></div>
+  <div class="box"><h3>Pictures beat text</h3><p class="tiny muted">A jar, a coin and a diya can be read without reading. Pixel art keeps every picture simple, bold, and the same every time.</p></div>
+</div>
+<div class="dodont" style="margin-top:20px">
+  <div class="do"><h3 style="color:var(--mehendi)">✔ Give XP for</h3><ul class="tiny">
+    <li>Doing the work: packing, delivering, recording a batch</li>
+    <li>Being careful: confirming payment only after checking UPI</li>
+    <li>Deciding on a complaint, <b>whatever she decides</b> (the same XP for "withdraw" and "release")</li>
+    <li>Customers coming back (reorders)</li>
+  </ul></div>
+  <div class="dont"><h3 style="color:var(--mirchi)">✘ Never</h3><ul class="tiny">
+    <li>XP for speed on safety decisions, or for releasing a held batch</li>
+    <li>Confetti or sounds on health complaints, refunds or cancellations</li>
+    <li>Leaderboards that compare women in public</li>
+    <li>Guilt when a streak breaks, or fake coins that look like real money</li>
+  </ul></div>
+</div>
+
+<!-- 02 -->
+<h2><span class="n">02</span>The cast</h2>
+<p class="lead">Every character is a 40×52 "passport photo". Each was pixelated with <b>codixel</b> from a public-domain (CC0) cartoon, then finished by hand in <b>pixel-art-studio</b>: its own skin tone, hair, eyes, bindi or mustache, glasses and clothes, all from the same palette, all lit from the top left. They are faces only. There are no full-body figures.</p>
+<div class="grid g2">
+  <div class="box cast" style="display:grid;grid-template-columns:auto 1fr;gap:18px;text-align:left;align-items:center">
+    <span class="portrait-box" style="background:var(--neel-soft)"><span class="sprite" data-sprite="didi" style="width:120px"></span></span>
+    <div><div class="role">THE AI MANAGER</div><h3>Didi</h3><p class="tiny muted">The only one in <b>neel blue</b> with a gold border, because blue means "Didi's voice" everywhere in the app. She appears in every dialog box. When she is talking, the UI shows the Suno speaker next to her; nothing is drawn on her face.</p></div>
+  </div>
+  <div class="box cast" style="display:grid;grid-template-columns:auto 1fr;gap:18px;text-align:left;align-items:center">
+    <span class="portrait-box"><span class="sprite" data-sprite="lakshmi" style="width:120px"></span></span>
+    <div><div class="role">THE SELLER</div><h3>Lakshmi</h3><p class="tiny muted">The seller's own avatar: maroon saree, nath and sindoor. At setup she picks her face and saree colour from the same set, so the character is hers.</p></div>
+  </div>
+</div>
+<h3 style="margin-top:28px">Grahak: customers have faces, not just names</h3>
+<p class="tiny muted" style="margin:0 0 12px">Each customer gets one face, picked from their phone number, so the same person always looks the same in the order list. Walk-in customers she records by hand get the same treatment.</p>
+<div class="grid" style="grid-template-columns:repeat(7,1fr);gap:14px">
+  <div class="box cast"><span class="portrait-box"><span class="sprite" data-sprite="kamla" style="width:80px"></span></span><h3>Kamla</h3><p class="tiny muted">Grey hair, glasses, smiling eyes.</p></div>
+  <div class="box cast"><span class="portrait-box"><span class="sprite" data-sprite="priya" style="width:80px"></span></span><h3>Priya</h3><p class="tiny muted">Young, nose stud, black bindi.</p></div>
+  <div class="box cast"><span class="portrait-box"><span class="sprite" data-sprite="sunita" style="width:80px"></span></span><h3>Sunita</h3><p class="tiny muted">Green saree, teardrop bindi.</p></div>
+  <div class="box cast"><span class="portrait-box"><span class="sprite" data-sprite="ramesh" style="width:80px"></span></span><h3>Ramesh</h3><p class="tiny muted">Short hair, thin mustache.</p></div>
+  <div class="box cast"><span class="portrait-box"><span class="sprite" data-sprite="mohan" style="width:80px"></span></span><h3>Mohan</h3><p class="tiny muted">Saffron pagdi, big mustache.</p></div>
+  <div class="box cast"><span class="portrait-box"><span class="sprite" data-sprite="hari" style="width:80px"></span></span><h3>Hari dada</h3><p class="tiny muted">Bald, glasses, white mustache.</p></div>
+  <div class="box cast"><span class="portrait-box"><span class="sprite" data-sprite="arjun" style="width:80px"></span></span><h3>Arjun</h3><p class="tiny muted">Short beard, checked gamcha.</p></div>
+</div>
+<p class="tiny muted" style="margin-top:10px">A health complaint never uses a face. It uses the plain warning sign, so it never looks cute.</p>
+<h3 style="margin-top:28px">Items: products and game objects</h3>
+<p class="tiny muted" style="margin:0 0 12px">24×24 sprites drawn in <b>pixel-art-studio</b> (hue-shifted ramps, one ink outline) and checked with <b>codixel</b> (edge check, colour count, 1x read test). Shown here at 3×.</p>
+<div class="grid" style="grid-template-columns:repeat(7,1fr);gap:14px">
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="jar" style="width:72px"></span><h3>Aam ka achar</h3><p class="tiny muted">Mango pickle. Red cloth lid.</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="jar_lemon" style="width:72px"></span><h3>Nimbu ka achar</h3><p class="tiny muted">Lemon pickle. Green cloth lid, so the type shows at a glance.</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="papad" style="width:72px"></span><h3>Papad</h3><p class="tiny muted">Papad and dry snacks.</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="tin" style="width:72px"></span><h3>Masala tin</h3><p class="tiny muted">Masalas and powders.</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="coin" style="width:72px"></span><h3>Sikka</h3><p class="tiny muted">Shown <b>next to real ₹ amounts</b> only. There is no game money.</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="diya" style="width:72px"></span><h3>Diya</h3><p class="tiny muted">The streak: lit for each morning call answered. Culturally hers, not a "fire emoji".</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="star" style="width:72px"></span><h3>Tara (XP)</h3><p class="tiny muted">Experience points. Earned, never bought.</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="gullak" style="width:72px"></span><h3>Gullak</h3><p class="tiny muted">The money tab: the clay pot every Indian home saves in.</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="box" style="width:72px"></span><h3>Parcel</h3><p class="tiny muted">An order to pack or deliver.</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="mic" style="width:72px"></span><h3>Mic</h3><p class="tiny muted">Talk to Didi. Floats on every screen. Neel, like her.</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="speaker" style="width:72px"></span><h3>Suno</h3><p class="tiny muted">Reads the card aloud. Also shows Didi is speaking.</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="warn" style="width:72px"></span><h3>Shikayat</h3><p class="tiny muted">Complaints and anything waiting for her decision.</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="sun" style="width:72px"></span><h3>Aaj</h3><p class="tiny muted">The today tab: the quest board.</p></div>
+  <div class="box" style="text-align:center"><span class="sprite" data-sprite="shield" style="width:72px"></span><h3>Suraksha</h3><p class="tiny muted">The Safety First badge.</p></div>
+</div>
+
+<!-- 03 -->
+<h2><span class="n">03</span>The shop that grows</h2>
+<p class="lead">Levels come from <b>real business numbers</b> (delivered orders and repeat customers), not from tapping. Her pixel shop upgrades at each step. This is the main reward: something she can show her family.</p>
+<div class="grid g3">
+  <div class="stage"><div class="art"><span class="sprite" data-sprite="stage1"></span></div><div class="lvname">LV 1 · Ghar ki Rasoi</div><div class="req">START</div><p class="tiny muted">A mat and one jar. Everyone starts here.</p></div>
+  <div class="stage"><div class="art"><span class="sprite" data-sprite="stage2"></span></div><div class="lvname">LV 3 · Mohalla ka Thela</div><div class="req">25 ORDERS · 5 REPEAT GRAHAK</div><p class="tiny muted">A cart with her products on it.</p></div>
+  <div class="stage"><div class="art"><span class="sprite" data-sprite="stage3"></span></div><div class="lvname">LV 5 · Lakshmi Achar Bhandar</div><div class="req">150 ORDERS · FSSAI ADDED</div><p class="tiny muted">A real stall with <b>her name on the board</b>.</p></div>
+</div>
+<table class="t" style="margin-top:24px">
+  <tr><th>Level</th><th>Name</th><th>Needs (real data)</th><th>Unlocks</th></tr>
+  <tr><td class="lvn">1</td><td>Ghar ki Rasoi</td><td>Sign-up</td><td>WhatsApp orders, morning call</td></tr>
+  <tr><td class="lvn">2</td><td>Pehla Grahak</td><td>5 delivered orders</td><td>Shop sign colour</td></tr>
+  <tr><td class="lvn">3</td><td>Mohalla ka Thela</td><td>25 orders, 5 repeat customers</td><td>Cart art, marketplace listing helper</td></tr>
+  <tr><td class="lvn">4</td><td>Gaon ki Pehchaan</td><td>75 orders, ₹10,000 total</td><td>Printable label with her shop name</td></tr>
+  <tr><td class="lvn">5</td><td>Apna Brand</td><td>150 orders, FSSAI number added</td><td>Stall art with her name, "income proof" PDF for SHG or bank</td></tr>
+</table>
+<div class="why" style="margin-top:20px"><b>Why FSSAI is a level requirement:</b> the game nudges her toward the one step that makes the business legal. That is the game working for her, not the other way round.</div>
+
+<!-- 04 -->
+<h2><span class="n">04</span>The game system</h2>
+<div class="grid g2">
+  <div>
+    <h3>XP: what earns stars</h3>
+    <table class="t">
+      <tr><th>Action</th><th>Backend event</th><th>XP</th></tr>
+      <tr><td>Answer the morning call</td><td class="k">calls.status=done</td><td class="xpv">+10</td></tr>
+      <tr><td>Pack an order</td><td class="k">order → packed</td><td class="xpv">+5</td></tr>
+      <tr><td>Deliver an order</td><td class="k">order → delivered</td><td class="xpv">+5</td></tr>
+      <tr><td>Record a new batch</td><td class="k">batches insert</td><td class="xpv">+15</td></tr>
+      <tr><td>Confirm a payment after checking UPI</td><td class="k">claimed → paid</td><td class="xpv">+5</td></tr>
+      <tr><td>Decide on a complaint (any decision)</td><td class="k">issue → resolved</td><td class="xpv">+20</td></tr>
+      <tr><td>A customer orders again</td><td class="k">repeat customer</td><td class="xpv">+10</td></tr>
+      <tr><td>Correct stock after counting</td><td class="k">stock-count</td><td class="xpv">+5</td></tr>
+    </table>
+    <p class="tiny muted" style="margin-top:8px">Everything is computed from the <code>events</code> and <code>orders</code> tables she already creates, so it needs no new data entry and can't be farmed by tapping.</p>
+  </div>
+  <div class="grid" style="align-content:start">
+    <div class="box"><h3>Streak</h3>
+      <div style="display:flex;gap:6px;margin:8px 0">
+        <span class="sprite" data-sprite="diya" style="width:48px"></span><span class="sprite" data-sprite="diya" style="width:48px"></span><span class="sprite" data-sprite="diya" style="width:48px"></span><span class="sprite" data-sprite="diya" style="width:48px"></span><span class="sprite" data-sprite="diya" style="width:48px"></span><span class="sprite off" data-sprite="diya" style="width:48px"></span><span class="sprite off" data-sprite="diya" style="width:48px"></span>
+      </div>
+      <p class="tiny muted">One diya per morning call answered this week. A missed day is just an unlit diya: <b>no "you lost your streak!"</b>. She may have been at a wedding.</p></div>
+    <div class="box"><h3>Quests = today's briefing</h3><p class="tiny muted">The day's quests are the same items the morning call reads out: orders to pack, the batch to make, payments to check, issues to decide. Finishing the work finishes the quest. There are no made-up tasks.</p></div>
+    <div class="box"><h3>Badges</h3>
+      <div class="grid g4" style="gap:10px;margin-top:8px">
+        <div class="badge"><div class="medal"><span class="sprite" data-sprite="jar"></span></div><b>Pehla Batch</b></div>
+        <div class="badge"><div class="medal"><span class="sprite" data-sprite="coin"></span></div><b>₹1,000</b></div>
+        <div class="badge"><div class="medal"><span class="sprite" data-sprite="shield"></span></div><b>Safety First</b></div>
+        <div class="badge locked"><div class="medal"><span class="sprite" data-sprite="diya"></span></div><b>30 Diye</b></div>
+      </div>
+      <p class="tiny muted" style="margin-top:8px"><b>Safety First</b> = she handled a complaint within a day. It rewards responsibility, not sales.</p></div>
+  </div>
+</div>
+
+<!-- 05 -->
+<h2><span class="n">05</span>Colour: a kitchen palette</h2>
+<p class="lead">Pixel art looks right with a <b>limited palette</b>, and a limited palette keeps meaning strict. The six UI colours below each have one job. Sprites use the base colours further down, each stretched into a short <b>hue-shifted ramp</b> (shadows lean cool, highlights lean warm).</p>
+<div class="grid g3">
+  <div class="sw"><div class="c" style="background:var(--mehendi);color:#fff"><span>#3D6B35</span><span class="ratio">6.3:1</span></div><div class="b"><div class="name">Mehendi: go / done</div><div class="use">The main button, quest complete, money received.</div></div></div>
+  <div class="sw"><div class="c" style="background:var(--haldi)"><span>#F2B705</span><span class="ratio">fill only</span></div><div class="b"><div class="name">Haldi: reward</div><div class="use">XP, level, the selected tab, badges. <b>Gold means progress.</b> Never used for text.</div></div></div>
+  <div class="sw"><div class="c" style="background:var(--mirchi);color:#fff"><span>#C62828</span><span class="ratio">5.6:1</span></div><div class="b"><div class="name">Mirchi: danger</div><div class="use">Health complaints, held batches, cancel. Never a reward colour.</div></div></div>
+  <div class="sw"><div class="c" style="background:var(--amchur);color:#fff"><span>#D9822B</span><span class="ratio">text #9A5410</span></div><div class="b"><div class="name">Amchur: check soon</div><div class="use">Low stock, expiring, payment the customer only says was made.</div></div></div>
+  <div class="sw"><div class="c" style="background:var(--neel);color:#fff"><span>#2E4A8B</span><span class="ratio">9.0:1</span></div><div class="b"><div class="name">Neel: Didi's voice</div><div class="use">Didi's saree, dialog boxes, call and mic buttons, the top HUD.</div></div></div>
+  <div class="sw"><div class="c" style="background:var(--ink);color:var(--haldi)"><span>#2B1D14</span><span class="ratio">15.8:1</span></div><div class="b"><div class="name">Ink: outlines and text</div><div class="use">Every pixel border, every hard shadow, all text. It holds the pixel look together.</div></div></div>
+</div>
+<div class="box" style="margin-top:20px">
+  <h3>Sprite base colours</h3>
+  <div id="palette" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"></div>
+</div>
+
+<!-- 06 -->
+<h2><span class="n">06</span>Typography: pixel where it can be, readable where it must be</h2>
+<div class="why" style="margin-bottom:20px"><b>The hard limit:</b> pixel fonts have no Devanagari, Kannada, Tamil or other Indian script. A pixel-only UI would break the moment she switches language. So the pixel font is used only for <b>numbers and short Latin HUD text</b>; every label and sentence uses fonts that support all 11 languages.</div>
+<div class="grid g4">
+  <div class="box"><div class="tag">NUMBERS</div><div style="font:400 56px/1.1 var(--font-num)">₹2,180</div><p class="tiny muted"><b>VT323</b>. Every number: money, counts, XP, levels, days of stock. Its 5, 2 and 0 can't be misread. Section titles stay in <b>Pixelify Sans</b>, whose 5 looks like an S, so it never shows numbers.</p></div>
+  <div class="box"><div class="tag">HUD TAGS</div><div style="margin:14px 0"><span class="lv">LV 3</span> <span class="lv">+15 XP</span></div><p class="tiny muted"><b>Press Start 2P</b>. Only tiny all-caps tags (LV, XP, TAP). Classic arcade feel. Never more than 3 words.</p></div>
+  <div class="box"><div class="tag">LABELS · BUTTONS</div><div style="font:800 34px/1.2 var(--font-display);margin-top:12px">पैक हो गया</div><p class="tiny muted"><b>Baloo 2</b>. All buttons, tab names and card titles. Round, chunky letters that sit well next to pixel art, with sister fonts for every Indian script.</p></div>
+  <div class="box"><div class="tag">READING</div><div style="font:500 20px/1.5 var(--font-body);margin-top:10px">नया batch MP-2612 दर्ज हो गया।</div><p class="tiny muted"><b>Mukta</b> (+ Noto Sans for other scripts). Dialog text and details. 17 px and line-height 1.6, so the matras don't collide.</p></div>
+</div>
+<div class="box" style="margin-top:20px">
+  <div style="display:grid;grid-template-columns:160px 1fr;gap:12px;align-items:baseline">
+    <span class="tag">KANNADA</span><span style="font:600 20px var(--font-body)">ನಿಮ್ಮ ಆರ್ಡರ್ 25 ಡಿಸೆಂಬರ್ 27 ರಂದು ಸಿದ್ಧ <span style="font:400 28px/1 var(--font-num);color:var(--haldi-dk)">+5 XP</span></span>
+    <span class="tag">TAMIL</span><span style="font:600 20px var(--font-body)">உங்கள் ஆர்டர் 25 தயார் <span style="font:400 28px/1 var(--font-num);color:var(--haldi-dk)">+5 XP</span></span>
+    <span class="tag">HINDI</span><span style="font:600 20px var(--font-body)">आज के काम: 3 <span style="font:400 28px/1 var(--font-num);color:var(--haldi-dk)">LV 3 · ₹2,180</span></span>
+  </div>
+  <p class="tiny muted" style="margin-top:10px">The mix in practice: words in her script, numbers and rewards in pixel.</p>
+</div>
+
+<!-- 07 -->
+<h2><span class="n">07</span>Components</h2>
+<h3>Pixel buttons (notched corners, press down 3 px)</h3>
+<div class="box" style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:24px">
+  <button class="pbtn"><span class="sprite" data-sprite="box"></span>Pack ho gaya</button>
+  <button class="pbtn sec">Late karo</button>
+  <button class="pbtn danger">Batch roko</button>
+  <button class="pbtn voice"><span class="sprite" data-sprite="mic"></span>Didi ko bulao</button>
+  <button class="pbtn gold"><span class="sprite" data-sprite="star"></span>Inaam lo</button>
+  <button class="pbtn" disabled>Ho gaya</button>
+</div>
+<p class="tiny muted" style="margin-top:8px">Green = the one main action. Gold = claim a reward (level up, badge). Red = stop or cancel. Blue = talk to Didi. The button sinks when pressed, like a real switch, so a first-time smartphone user can feel that the tap registered.</p>
+
+<div class="grid g2" style="margin-top:28px">
+  <div>
+    <h3>HUD: always at the top</h3>
+    <div class="box">
+      <div class="hud"><span class="portrait-box"><span class="sprite" data-sprite="lakshmi" style="width:40px"></span></span><div><div style="font:700 18px var(--font-display);line-height:1.1">Lakshmi ji</div><span class="lv">LV 3</span></div>
+        <span class="counter"><span class="sprite" data-sprite="diya"></span>5</span><span class="counter"><span class="sprite" data-sprite="coin"></span>₹2,180</span></div>
+      <div class="xpbar" style="margin-top:12px"><span style="width:62%"></span><small>310 / 500 XP → LV 4</small></div>
+    </div>
+    <p class="tiny muted" style="margin-top:8px">Her face, level, diya streak, this week's real earnings, and progress to the next shop upgrade.</p>
+
+    <h3 style="margin-top:24px">Quest cards (Aaj tab)</h3>
+    <div class="grid" style="gap:12px">
+      <div class="quest"><span class="sprite" data-sprite="box"></span><div><div class="q">Meena ka order pack karo</div><div class="sub">2 × Aam ka achar 500g · kal tak</div></div><div style="text-align:right"><div class="xp">+5 XP</div></div></div>
+      <div class="quest"><span class="sprite" data-sprite="jar"></span><div><div class="q">10 kg aam ka achar banao</div><div class="sub">Khareedo: 11 kg kachcha aam, 3 L tel</div></div><div class="xp">+15 XP</div></div>
+      <div class="quest done"><span class="sprite" data-sprite="coin"></span><div><div class="q">Pooja ka UPI check karo</div><div class="sub">₹180 · confirmed</div></div><div class="check">✓</div></div>
+    </div>
+  </div>
+  <div>
+    <h3>Didi's dialog box (toasts and messages)</h3>
+    <div class="dialog"><div class="portrait"><span class="sprite" data-sprite="didi" style="width:80px"></span></div><div><div class="who">DIDI</div><div class="txt">Meena ko bata diya: order 25 ab 27 Dec ko milega.</div><div class="next">▼</div></div></div>
+    <div class="dialog" style="margin-top:12px;box-shadow:var(--drop),inset 0 0 0 4px var(--amchur-soft)"><div class="portrait" style="background:var(--amchur-soft)"><span class="sprite" data-sprite="didi" style="width:80px"></span></div><div><div class="who" style="color:var(--amchur-text)">DIDI</div><div class="txt">₹150 nahi ho sakta. Aapka sabse kam daam ₹160 hai.</div></div></div>
+    <p class="tiny muted" style="margin-top:8px">Everything Didi does shows up as Didi speaking, so the screen and the phone call feel like the same person. A refusal from a business rule shows the backend's <code>say</code> text as it is, on an amber frame.</p>
+
+    <h3 style="margin-top:24px">Level up (the only celebration)</h3>
+    <div class="box" style="text-align:center;background:var(--haldi-soft)">
+      <div class="lv" style="display:inline-block;margin-bottom:10px">LEVEL UP!</div>
+      <div><span class="sprite" data-sprite="stage2" style="width:256px;border:3px solid var(--ink)"></span></div>
+      <div style="font:800 24px var(--font-display)">Mohalla ka Thela</div>
+      <p class="tiny muted">25 orders delivered. Your shop got a cart!</p>
+      <button class="pbtn gold"><span class="sprite" data-sprite="star"></span>Dekho</button>
+    </div>
+  </div>
+</div>
+
+<div class="grid g2" style="margin-top:28px">
+  <div>
+    <h3>Inventory grid (Maal tab)</h3>
+    <div class="inv">
+      <div class="slot"><span class="sprite" data-sprite="jar"></span><span class="qty">10kg</span></div>
+      <div class="slot hold"><span class="sprite" data-sprite="jar"></span><span class="qty" style="color:#fff">HOLD</span></div>
+      <div class="slot"><span class="sprite" data-sprite="jar_lemon"></span><span class="qty">3kg</span></div>
+      <div class="slot"><span class="sprite" data-sprite="papad"></span><span class="qty">1.4</span></div>
+      <div class="slot"><span class="sprite" data-sprite="tin"></span><span class="qty">1.1</span></div>
+      <div class="slot empty"></div><div class="slot empty"></div><div class="slot empty"></div>
+    </div>
+    <p class="tiny muted" style="margin-top:8px">Stock as a game inventory: one slot per batch, the jar picture, kilos left. A held batch gets a red dashed frame. Tap a slot to open the batch trace (who bought it).</p>
+  </div>
+  <div>
+    <h3>Stock "health bar"</h3>
+    <div class="box grid" style="gap:12px">
+      <div style="display:flex;align-items:center;gap:12px"><span class="sprite" data-sprite="jar_lemon" style="width:48px"></span><b style="width:90px">Lemon</b><div class="jarbar"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i><i></i></div><span style="font:400 26px/1 var(--font-num)">24 din</span></div>
+      <div style="display:flex;align-items:center;gap:12px"><span class="sprite" data-sprite="papad" style="width:48px"></span><b style="width:90px">Papad</b><div class="jarbar low"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span style="font:400 26px/1 var(--font-num);color:var(--amchur-text)">7 din</span></div>
+      <div style="display:flex;align-items:center;gap:12px"><span class="sprite" data-sprite="jar" style="width:48px"></span><b style="width:90px">Aam</b><div class="jarbar crit"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span style="font:400 26px/1 var(--font-num);color:var(--mirchi)">0 din</span></div>
+    </div>
+    <p class="tiny muted" style="margin-top:8px">10 segments = days of stock left, like a game health bar. Green over 10 days, amchur 5–10, mirchi under 5: the same thresholds as the backend's <code>LOW_STOCK_DAYS</code>.</p>
+
+    <h3 style="margin-top:24px">Urgent card: the game switches off</h3>
+    <div class="urgent"><div class="bar"><span class="sprite" data-sprite="warn" style="width:24px"></span> Zaroori · health complaint</div>
+      <div class="in"><div style="display:flex;gap:12px;align-items:center"><span class="sprite" data-sprite="warn" style="width:48px"></span><div><b>Asha</b> ke bete ko ulti. Aam ka achar, batch <code>MP-1412</code> roka gaya. 4 grahak ko bataya.</div></div>
+        <div style="margin-top:12px"><button class="pbtn danger">Batch hatao</button><button class="pbtn sec">Batch theek hai</button></div></div></div>
+    <p class="tiny muted" style="margin-top:8px">No XP tag, no animation, no face. Red frame, the plain warning sign, two clear choices. XP is given only <i>after</i> she decides, quietly.</p>
+  </div>
+</div>
+
+<h3 style="margin-top:28px">Status chips (database values)</h3>
+<table class="t">
+  <tr><th>Thing</th><th>States</th></tr>
+  <tr><td>Order <code>status</code></td><td><span class="chip c-neel">Naya · confirmed</span> <span class="chip c-haldi">Pack ho gaya · packed</span> <span class="chip c-mehendi">Pahunch gaya · delivered</span> <span class="chip c-strike">Radd · cancelled</span></td></tr>
+  <tr><td>Payment <code>payment_status</code></td><td><span class="chip c-outline">Baaki · unpaid</span> <span class="chip c-claimed">Grahak ne kaha · claimed</span> <span class="chip c-mehendi-solid">Mil gaya · paid</span> <span class="chip c-neel">Wapas diya · refunded</span></td></tr>
+  <tr><td>Batch <code>status</code></td><td><span class="chip c-mehendi">Bik raha · active</span> <span class="chip c-mirchi-solid">Roka gaya · hold</span> <span class="chip c-mirchi-out">Wapas liya · recalled</span> <span class="chip c-grey">Purana · expired</span></td></tr>
+</table>
+<h3 style="margin-top:28px">Order rows (Orders tab): a row of faces</h3>
+<div class="grid g3" style="gap:12px">
+  <div class="order"><span class="portrait-box"><span class="sprite" data-sprite="priya" style="width:40px"></span></span><div><div class="who">Priya</div><div class="what">2 × Aam ka achar 500g</div><span class="chip c-neel" style="margin-top:4px">Naya</span></div><div class="amt">₹360</div></div>
+  <div class="order"><span class="portrait-box"><span class="sprite" data-sprite="mohan" style="width:40px"></span></span><div><div class="who">Mohan</div><div class="what">1 × Nimbu ka achar 1kg</div><span class="chip c-haldi" style="margin-top:4px">Pack ho gaya</span></div><div class="amt">₹290</div></div>
+  <div class="order"><span class="portrait-box"><span class="sprite" data-sprite="kamla" style="width:40px"></span></span><div><div class="who">Kamla</div><div class="what">3 × Papad 250g</div><span class="chip c-claimed" style="margin-top:4px">Grahak ne kaha</span></div><div class="amt">₹180</div></div>
+</div>
+<p class="tiny muted" style="margin-top:8px">Portraits at 1× (40 px) in a 3 px frame. The face makes the list readable before she reads a single name.</p>
+
+<p class="tiny muted" style="margin-top:8px">Square chips with a 2 px pixel border. "Claimed" stays dashed amber: the backend never treats the customer's word as payment, and the UI must not either.</p>
+
+<!-- 08 -->
+<h2><span class="n">08</span>Tabs</h2>
+<p class="lead">Five tabs in the bottom bar, each with a sprite, a Hindi word, and a game role that makes it easy to remember.</p>
+<div class="grid g2">
+  <div class="tab"><div class="ic"><span class="sprite" data-sprite="sun"></span></div><div><span class="tag">TAB 1 · HOME</span><br><span class="hn">Aaj</span><span class="gm">QUEST BOARD</span>
+    <ul><li>HUD: level, diya streak, ₹ this week, XP bar</li><li>Urgent card (only if there is a complaint)</li><li>Today's quests = the morning briefing items</li><li>Didi's latest message in a dialog box</li></ul>
+    <div class="api">GET /overview · /briefing · /events · POST /call-now</div>
+    <p class="tiny muted">"Aaj kya karna hai?" Finishing the work clears the board.</p></div></div>
+  <div class="tab"><div class="ic"><span class="sprite" data-sprite="box"></span></div><div><span class="tag">TAB 2</span><br><span class="hn">Orders</span><span class="gm">DELIVERIES</span>
+    <ul><li>Each order shows the customer's pixel face, products and ₹</li><li>Filter chips by status</li><li>Pack / deliver / delay / cancel</li><li>Add an order she took by hand</li></ul>
+    <div class="api">GET /orders?status= · POST /orders/{oid}/action</div>
+    <p class="tiny muted">"Kisko kya dena hai?" Every action also messages the customer, and the button says so.</p></div></div>
+  <div class="tab"><div class="ic"><span class="sprite" data-sprite="jar"></span></div><div><span class="tag">TAB 3</span><br><span class="hn">Maal</span><span class="gm">INVENTORY</span>
+    <ul><li>Inventory grid: one slot per batch</li><li>A stock health bar per product</li><li>Tap a slot for batch trace (who bought it)</li><li>Record a batch, correct a count</li></ul>
+    <div class="api">GET /products · /batches · /batches/{code} · POST /batches</div>
+    <p class="tiny muted">"Kitna bacha hai?" Batch tracking is the safety core, shown as something everyone understands.</p></div></div>
+  <div class="tab"><div class="ic"><span class="sprite" data-sprite="gullak"></span></div><div><span class="tag">TAB 4</span><br><span class="hn">Paise</span><span class="gm">GULLAK</span>
+    <ul><li>The gullak fills with this week's real earnings</li><li>A 14-day bar chart in pixel bars</li><li>"Check your UPI" list (claimed payments)</li><li>Dues and refunds to send</li></ul>
+    <div class="api">GET /overview · /orders?status= · POST /orders/{oid}/action</div>
+    <p class="tiny muted">"Kitna kamaya?" Real money only, shown with a coin next to it, never as game points.</p></div></div>
+  <div class="tab"><div class="ic"><span class="sprite" data-sprite="star"></span></div><div><span class="tag">TAB 5</span><br><span class="hn">Mera Safar</span><span class="gm">MY JOURNEY</span>
+    <ul><li>Her shop at its current level and the next level's requirements</li><li>Badges</li><li>Under "Aur": Shikayat, Grahak, Products and listing, Calls, Settings</li></ul>
+    <div class="api">GET /events · /issues · /customers · /products · /calls</div>
+    <p class="tiny muted">"Main kahan tak pahunchi?" Her progress, plus the less-used screens. An open complaint puts a red dot on this tab.</p></div></div>
+  <div class="tab" style="border-style:dashed"><div class="ic" style="background:var(--neel-soft)"><span class="sprite" data-sprite="ramesh" style="width:40px"></span></div><div><span class="tag">DESKTOP ONLY</span><br><span class="hn">Demo</span><span class="gm">CUSTOMER SIM</span>
+    <ul><li>Left: chat as a customer (WhatsApp-style)</li><li>Right: the seller app updating live, with XP popping in</li></ul>
+    <div class="api">POST /sim/customer-message · GET /events</div>
+    <p class="tiny muted">For the panel: a customer orders in chat, and the seller's quest board updates in front of them.</p></div></div>
+</div>
+
+<!-- 09 -->
+<h2><span class="n">09</span>The Aaj screen, assembled</h2>
+<div class="grid g2" style="align-items:center">
+  <div class="phone"><div class="screen">
+    <div class="ph-top">
+      <div class="row"><span class="portrait-box" style="border-color:#000"><span class="sprite" data-sprite="lakshmi" style="width:40px"></span></span>
+        <div style="flex:1"><div class="name">Lakshmi ji</div><span class="lv">LV 3</span></div>
+        <span class="counter" style="font-size:26px"><span class="sprite" data-sprite="diya" style="width:24px"></span>5</span>
+        <span class="counter" style="font-size:26px"><span class="sprite" data-sprite="coin" style="width:24px"></span>2,180</span></div>
+      <div class="xpbar"><span style="width:62%"></span><small style="color:var(--ink)">310/500 XP</small></div>
+    </div>
+    <div class="ph-scroll">
+      <div class="urgent"><div class="bar" style="font-size:15px;padding:6px 10px"><span class="sprite" data-sprite="warn" style="width:24px"></span> Zaroori</div><div class="in" style="padding:10px;font-size:14px"><b>Asha</b>: bete ko ulti. Batch <code>MP-1412</code> roka.<br><button class="pbtn danger" style="min-height:40px;font-size:15px;margin-top:8px;width:calc(100% - 8px)">Faisla karo</button></div></div>
+      <div style="font:400 10px var(--font-hud);color:var(--ink-2);margin-top:4px">AAJ KE KAAM · 1/3</div>
+      <div class="quest"><span class="sprite" data-sprite="box"></span><div><div class="q">Meena ka order pack</div></div><div class="xp">+5</div></div>
+      <div class="quest"><span class="sprite" data-sprite="jar"></span><div><div class="q">10 kg aam ka achar</div></div><div class="xp">+15</div></div>
+      <div class="quest done"><span class="sprite" data-sprite="coin"></span><div><div class="q">Pooja ka UPI</div></div><div class="check" style="width:26px;height:26px">✓</div></div>
+    </div>
+    <div class="mic"><span class="sprite" data-sprite="mic"></span></div>
+    <nav class="nav">
+      <a class="on"><span class="sprite" data-sprite="sun"></span>Aaj</a>
+      <a><span class="sprite" data-sprite="box"></span>Orders</a>
+      <a><span class="sprite" data-sprite="jar"></span>Maal</a>
+      <a><span class="sprite" data-sprite="gullak"></span>Paise</a>
+      <a><span class="dot"></span><span class="sprite" data-sprite="star"></span>Safar</a>
+    </nav>
+  </div></div>
+  <div>
+    <h3>Reading order</h3>
+    <ol>
+      <li><b>Blue HUD</b>: who she is, her level, diya streak, real ₹ this week, progress bar. Blue because it is Didi's frame around her day.</li>
+      <li><b>Urgent</b>: red, plain, no game. Only shows when needed.</li>
+      <li><b>Quest board</b>: the morning call's items as tasks to tick off.</li>
+      <li><b>Mic</b>: always floating. Say it instead of tapping.</li>
+      <li><b>Bottom bar</b>: pixel sprites plus Hindi words, the active tab in haldi.</li>
+    </ol>
+    <div class="why"><b>Same data, two ways:</b> the morning call <i>tells</i> her the quests; the app <i>shows</i> them. When she says "pack ho gaya" on the call, the quest ticks itself off here.</div>
+  </div>
+</div>
+
+<!-- 10 -->
+<h2><span class="n">10</span>Rules that keep it honest</h2>
+<div class="dodont">
+  <div class="do"><h3 style="color:var(--mehendi)">✔ Do</h3><ul class="tiny">
+    <li>Sprites at whole-number scale only (1×, 2×, 3×) with <code>image-rendering:pixelated</code>, so pixels never blur</li>
+    <li>New art goes through the same pipeline: a CC0 reference, codixel to pixelate, pixel-art-studio to finish, codixel QA before it ships</li>
+    <li>Every sprite comes with a word: a picture plus a label, always</li>
+    <li>Hard 4 px shadows and 3 px ink borders. No blur, no gradients on UI</li>
+    <li>XP pops quietly (+5 floats up and fades) after real actions</li>
+    <li>Plain Hinglish: "Pack ho gaya", "Inaam lo", "Faisla karo"</li>
+  </ul></div>
+  <div class="dont"><h3 style="color:var(--mirchi)">✘ Don't</h3><ul class="tiny">
+    <li>A pixel font for any Indian-script text</li>
+    <li>Rewards, sounds or cute sprites on complaints, refunds or cancels</li>
+    <li>Leaderboards, rankings against other sellers, or "you lost!" messages</li>
+    <li>Game currency, loot boxes, or anything that feels like gambling</li>
+    <li>Animations that loop forever (battery and data on cheap phones)</li>
+  </ul></div>
+</div>
+
+<p class="tiny muted" style="margin-top:80px;text-align:center;font-family:var(--font-pixel)">UDYAM DIDI · DESIGN SHEET v3 · SPRITES: PIXEL-ART-STUDIO + CODIXEL · CHARACTER REFERENCES: CC0, FREESVG.ORG · TOKENS IN &lt;STYLE&gt; ARE THE SOURCE OF TRUTH</p>
+</div>
+
+<script>
+/* ===== Sprites: PNG files made by design/pixel-art/{items,characters,scenes}/build ===== */
+const I='pixel-art/items/out/', C='pixel-art/characters/out/', SC='pixel-art/scenes/out/';
+const SRC={
+  jar:I+'jar.png', jar_lemon:I+'jar_lemon.png', papad:I+'papad.png', tin:I+'tin.png', coin:I+'coin.png',
+  diya:I+'diya.png', star:I+'star.png', gullak:I+'gullak.png', box:I+'parcel.png', mic:I+'mic.png',
+  speaker:I+'speaker.png', warn:I+'warn.png', sun:I+'sun.png', shield:I+'shield.png',
+  didi:C+'didi.png', lakshmi:C+'lakshmi.png', kamla:C+'kamla.png', priya:C+'priya.png', sunita:C+'sunita.png',
+  ramesh:C+'ramesh.png', mohan:C+'mohan.png', hari:C+'hari.png', arjun:C+'arjun.png',
+  stage1:SC+'stage1.png', stage2:SC+'stage2.png', stage3:SC+'stage3.png'
+};
+document.querySelectorAll('[data-sprite]').forEach(el=>{
+  const src=SRC[el.dataset.sprite];
+  if(src) el.innerHTML=`<img src="${src}" alt="${el.dataset.sprite}">`;
+  else console.warn('missing sprite',el.dataset.sprite);
+});
+
+/* ===== Sprite base colours (each becomes a hue-shifted ramp in the build scripts) ===== */
+const BASES=[
+  ['#2B1D14','ink: every outline'],['#1E1715','hair'],['#7D7A76','grey hair'],
+  ['#D9A27A','skin light'],['#C68B63','skin medium'],['#8F5A3A','skin deep'],
+  ['#2E4A8B','neel: Didi'],['#8E2443','maroon: Lakshmi'],['#3D6B35','mehendi'],['#F2B705','haldi / gold'],
+  ['#C62828','mirchi: bindi, lids'],['#D9822B','amchur'],['#DA5A1B','mango pickle'],['#D4A514','lemon pickle'],
+  ['#B5651D','mitti: diya, gullak'],['#C9955C','cardboard'],['#E8C98A','papad'],['#FBF1DC','cream labels'],
+  ['#8A93A8','steel: mic, speaker'],['#E2702A','saffron pagdi']
+];
+const pal=document.getElementById('palette');
+BASES.forEach(([hex,name])=>{pal.insertAdjacentHTML('beforeend',`<div style="text-align:center;width:84px"><div style="height:40px;background:${hex};border:3px solid var(--ink)"></div><div style="font:400 18px var(--font-num)">${hex}</div><div class="tiny muted" style="font-size:11px;line-height:1.2">${name}</div></div>`);});
+</script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+"""The mic button in the seller app: she speaks, Didi acts.
+
+Audio -> Sarvam speech-to-text (any Indian language, auto-detected) -> the LLM picks one of the
+same tools the phone agent uses (app/api/voice_tools.py), so every limit and rule is identical
+on the call and in the app. The reply comes back in the language she spoke.
+"""
+import json
+import logging
+
+import httpx
+
+from .. import config
+from . import llm
+
+log = logging.getLogger("didi.assistant")
+STT_MODEL = config.env("DIDI_STT_MODEL", "saarika:v2.5")
+
+
+def transcribe(audio: bytes, filename: str = "speech.wav") -> dict:
+    """-> {"text", "language"}; raises llm.LLMError if speech-to-text fails."""
+    if not config.SARVAM_API_KEY:
+        raise llm.LLMError("SARVAM_API_KEY is not set")
+    try:
+        r = httpx.post("https://api.sarvam.ai/speech-to-text",
+                       headers={"api-subscription-key": config.SARVAM_API_KEY},
+                       files={"file": (filename, audio, "audio/wav")},
+                       data={"model": STT_MODEL, "language_code": "unknown"}, timeout=60)
+    except httpx.HTTPError as e:
+        raise llm.LLMError(str(e)) from e
+    if r.status_code >= 300:
+        raise llm.LLMError(f"speech-to-text HTTP {r.status_code}: {r.text[:200]}")
+    j = r.json()
+    return {"text": (j.get("transcript") or "").strip(), "language": j.get("language_code") or "hi-IN"}
+
+
+def _fn(name, desc, props, required=()):
+    return {"type": "function", "function": {"name": name, "description": desc, "parameters": {
+        "type": "object", "properties": props, "required": list(required)}}}
+
+
+S, N = {"type": "string"}, {"type": "number"}
+TOOLS = [
+    _fn("briefing", "Today's full summary: orders to pack, stock, money, issues.", {}),
+    _fn("ask", "Answer one question. topic: earnings_today | earnings_week | earnings_month | pending_payments | stock | orders_today | best_sellers | issues.",
+        {"topic": S, "product": S}, ["topic"]),
+    _fn("record_batch", "She made a new batch of a product.", {"product": S, "quantity": N, "made_days_ago": N}, ["product", "quantity"]),
+    _fn("stock_count", "She counted how much of a product is really left.", {"product": S, "quantity": N}, ["product", "quantity"]),
+    _fn("update_order", "Change an order. action: packed | delivered | delay | cancel | payment_received. Identify it by order number or customer name.",
+        {"action": S, "order_ref": S, "customer_name": S, "days": N}, ["action"]),
+    _fn("manual_order", "An order she took in person or by phone.",
+        {"customer_name": S, "product": S, "packs": N, "pack": S, "customer_phone": S, "delivery_mode": S},
+        ["customer_name", "product", "packs"]),
+    _fn("decide_issue", "Her decision on a complaint or request. decision: refund | resend | reject | approve | release_batch | discard_batch | done.",
+        {"issue_id": N, "decision": S}, ["issue_id", "decision"]),
+    _fn("availability", "Pause new orders for some days, or resume. action: pause | resume.", {"action": S, "days": N}, ["action"]),
+    _fn("set_price", "Change the price or lowest price of a pack.", {"product": S, "pack": S, "price": N, "min_price": N}, ["product"]),
+]
+
+SYSTEM = """You are Didi, the business assistant inside the app of {name}, who sells home-made \
+pickles, papad and masala from {village}. She just spoke to you through the mic.
+- If she asks for something to be done, call the matching tool. If a detail is missing (which \
+order, how much), ask one short question instead of guessing.
+- Reply in 1-3 short, simple sentences in the SAME language and script she used. Use the tool's \
+`say` text as the facts; never invent numbers, names or orders.
+- If a tool returns ok=false, tell her the reason kindly.
+- No medical advice. For health complaints she decides; you only record her decision."""
+
+
+def _executor(seller_id: str, allowed: set | None = None):
+    from ..api import voice_tools as vt
+    handlers = {
+        "briefing": lambda a: vt.get_briefing(vt.Base(seller_id=seller_id)),
+        "ask": lambda a: vt.ask(vt.Ask(seller_id=seller_id, **a)),
+        "record_batch": lambda a: vt.record_batch(vt.RecordBatch(seller_id=seller_id, **a)),
+        "stock_count": lambda a: vt.stock_count(vt.StockCount(seller_id=seller_id, **a)),
+        "update_order": lambda a: vt.update_order(vt.UpdateOrder(seller_id=seller_id, **a)),
+        "manual_order": lambda a: vt.manual_order(vt.ManualOrder(seller_id=seller_id, **a)),
+        "decide_issue": lambda a: vt.decide_issue(vt.Decide(seller_id=seller_id, **a)),
+        "availability": lambda a: vt.availability(vt.Availability(seller_id=seller_id, **a)),
+        "set_price": lambda a: vt.set_price(vt.SetPrice(seller_id=seller_id, **a)),
+        "add_product": lambda a: vt.add_product(vt.AddProduct(seller_id=seller_id, **a)),
+        "update_profile": lambda a: vt.update_profile(vt.Profile(seller_id=seller_id, **a)),
+    }
+    if allowed is not None:
+        handlers = {k: v for k, v in handlers.items() if k in allowed}
+
+    def execute(name: str, args: dict) -> dict:
+        args = {k: v for k, v in args.items() if v not in (None, "")}
+        if name not in handlers:
+            return {"ok": False, "say": f"Unknown tool {name}."}
+        try:
+            return handlers[name](args)
+        except Exception as e:          # bad arguments from the model: tell it, don't crash
+            log.warning("tool %s failed: %s", name, e)
+            return {"ok": False, "say": "Some detail was missing or wrong. Ask her again."}
+    return execute
+
+
+def command(seller: dict, text: str) -> dict:
+    """One spoken (or typed) instruction -> {"say", "actions"}."""
+    msgs = [{"role": "system", "content": SYSTEM.format(name=seller["name"], village=seller["village"] or "India")},
+            {"role": "user", "content": text}]
+    try:
+        reply, tool_log = llm.run_with_tools(msgs, TOOLS, _executor(seller["id"]))
+    except llm.LLMError as e:
+        log.error("assistant LLM failed: %s", e)
+        done = [t["result"]["say"] for t in e.tool_log if t.get("result", {}).get("say")]
+        return {"say": " ".join(done) or "Sorry, Didi could not hear that properly. Please try again.",
+                "actions": [t["tool"] for t in e.tool_log]}
+    return {"say": reply or "Sorry, please say that again.", "actions": [t["tool"] for t in tool_log],
+            "results": [json.loads(json.dumps(t["result"], default=str)) for t in tool_log]}
