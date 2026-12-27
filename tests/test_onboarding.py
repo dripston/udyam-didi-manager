@@ -38,9 +38,9 @@ def test_setup_walks_every_step_through_the_real_tools(seeded, monkeypatch):
     chat, asked = _fake_extract([
         {"items": [{"product": "Lime Pickle", "pack": "250g", "pack_qty": 0.25, "price": 90, "shelf_life_days": 120}]},
         {"items": [], "no_more": True},
-        {"value": "Pickup only"},
-        {"value": "6:30"},
-        {"has_none": True},
+        {"delivery_note": "Pickup only", "answers_question": True},
+        {"call_time": "6:30", "answers_question": True},
+        {"no_fssai": True, "answers_question": True},
     ])
     monkeypatch.setattr(llm, "chat", chat)
     said = ["lime pickle 250g 90 rupees, 4 months", "no", "sita at upi", "pickup only", "6:30", "no fssai"]
@@ -52,7 +52,7 @@ def test_setup_walks_every_step_through_the_real_tools(seeded, monkeypatch):
             h.append({"role": "seller", "text": text})
             r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": h}).json()
             h.append({"role": "didi", "text": r["say"]})
-        assert asked == ["products", "products", "delivery_note", "call_time", "fssai_number"]   # "sita at upi" is read in code
+        assert len(asked) == 5                     # one call per turn; "sita at upi" is read in code, no call
         assert r["done"] is True and r["state"]["ready"] is True
         assert r["state"]["seller"]["call_time"] == "06:30" and r["state"]["seller"]["upi_id"] == "sita@upi"
 
@@ -126,3 +126,29 @@ def test_spoken_upi_ids_are_read_in_code():
     assert u("ram 123 at ybl", True) == "ram123@ybl"
     assert u("my number is 9876543210 at ybl", True) == "9876543210@ybl"
     assert u("I deliver at home") is None and u("pickup at home", False) is None
+
+
+def test_everything_in_one_message_fills_the_whole_shop(seeded, monkeypatch):
+    from app.services import llm
+    chat, asked = _fake_extract([{"items": [{"product": "Papad", "pack": "250 grams", "pack_qty": 0.25, "price": 30,
+                                             "shelf_life_days": 30}], "delivery_note": "Pickup at home in Dasarahalli",
+                                  "call_time": "05:00", "no_fssai": True, "answers_question": True}])
+    monkeypatch.setattr(llm, "chat", chat)
+    said = ("I sell papad, 250 grams, my price is 30 rupees and it's good for 30 days. My UPI is R E H double A N "
+            "at the rate Canara and pickup is at home in Dasarahalli Bengaluru and morning call time is 5:00 AM. "
+            "I do not have the Fasai number.")
+    with TestClient(app) as c:
+        sid = c.post("/api/sellers", json={"name": "Rehaan", "phone": "9811100003", "village": "Bengaluru",
+                                           "language": "English"}).json()["seller"]["id"]
+        r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": [{"role": "seller", "text": said}]}).json()
+        se = r["state"]["seller"]
+        assert r["done"] is True and len(asked) == 1
+        assert se["upi_id"] == "rehaan@canara" and se["call_time"] == "05:00" and "Dasarahalli" in se["delivery_note"]
+
+
+def test_partial_upi_corrections_in_code():
+    from app.services.onboarding import partial_upi_fix as f
+    assert f("rehan@canara", "It's double A N") == "rehaan@canara"
+    assert f("rehan@canara", "no it's rehaan") == "rehaan@canara"
+    assert f("rehaan@canara", "It's double A N") is None
+    assert f("rehan@canara", "pickup only") is None
