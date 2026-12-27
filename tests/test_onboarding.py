@@ -274,3 +274,13 @@ def test_each_shop_has_its_own_telegram_link(seeded, monkeypatch):
         assert "Meena" in calls[-1][1]["text"]
     with tx() as conn:
         assert row(conn.execute("SELECT seller_id FROM customers WHERE phone='tg:999'"))["seller_id"] == "meena-x"
+
+
+def test_demo_numbers_are_never_dialled(seeded, monkeypatch):
+    from app.services import sarvam_calls
+    from app.db import tx
+    monkeypatch.setattr(sarvam_calls, "platform_enabled", lambda: True)
+    monkeypatch.setattr(sarvam_calls.httpx, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("dialled")))
+    with tx() as conn:
+        r = sarvam_calls.place_call(conn, {"id": "lakshmi", "phone": "+919000000000", "name": "L", "language": "Hindi"}, "briefing")
+    assert r["status"] == "skipped"

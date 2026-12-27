@@ -8,6 +8,7 @@ Without platform credentials, calls are recorded as 'pending' so the scheduler a
 dashboard still work, and a call can be placed by hand from the Sarvam console.
 """
 import logging
+import re
 
 import httpx
 
@@ -16,6 +17,7 @@ from ..db import now_iso
 
 log = logging.getLogger("didi.calls")
 APPS = "https://apps.sarvam.ai/api"
+DEMO_NUMBER = re.compile(r"^\+91(9000000\d{3}|98000001\d{2})$")   # +919000000000, demo personas
 
 
 def platform_enabled() -> bool:
@@ -35,6 +37,9 @@ def place_call(conn, seller: dict, kind: str, reason: str = "") -> dict:
         "INSERT INTO calls (seller_id, kind, status, summary, created_at, updated_at) VALUES (?,?,?,?,?,?)",
         (seller["id"], kind, "pending", reason or None, ts, ts))
     call_id = cur.lastrowid
+    if DEMO_NUMBER.match(seller["phone"] or ""):        # the demo shop's made-up numbers: never dial, never pay
+        conn.execute("UPDATE calls SET status='skipped', summary='demo number, not dialled' WHERE id=?", (call_id,))
+        return {"call_id": call_id, "status": "skipped", "note": "demo number"}
     if not platform_enabled():
         log.info("Call %s (%s) for %s recorded; Sarvam platform not configured", call_id, kind, seller["id"])
         return {"call_id": call_id, "status": "pending", "note": "platform not configured"}
