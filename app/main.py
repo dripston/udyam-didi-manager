@@ -30,8 +30,12 @@ def _seed_if_empty():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from . import backup
+    backup.restore()                      # Render wipes the disk on deploy: bring back the saved copy first
     db.init()
     _seed_if_empty()
+    backup.mark_dirty()
+    backup.start()
     if config.SARVAM_API_KEY and not config.env("DIDI_DISABLE_SCHEDULER"):
         import threading
         from .services import onboarding
@@ -44,6 +48,7 @@ async def lifespan(app: FastAPI):
     yield
     if sched:
         sched.shutdown(wait=False)
+    backup.stop()
 
 
 app = FastAPI(title="Udyam Didi", version="1.0", lifespan=lifespan,

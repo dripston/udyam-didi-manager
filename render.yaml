@@ -1,5 +1,6 @@
-# Backend on Render's free plan. The disk is wiped on every restart/deploy, so the demo shop is
-# seeded on boot (DIDI_SEED_DEMO=1) and real sign-ups do not survive a restart.
+# Backend on Render's free plan. The disk is wiped on every restart/deploy, so a copy of the SQLite
+# database is kept in Render Postgres (DATABASE_URL, see app/backup.py) and restored on boot.
+# The demo shop is seeded only when the database is empty (DIDI_SEED_DEMO=1).
 services:
   - type: web
     name: udyam-didi-api
@@ -14,6 +15,8 @@ services:
         value: 3.13.1
       - key: DIDI_SEED_DEMO
         value: "1"
+      - key: DATABASE_URL
+        sync: false          # internal connection string of the udyam-didi-db Render Postgres
       - key: SARVAM_API_KEY
         sync: false          # set in the Render dashboard, never in git
       - key: DIDI_TOOL_KEY

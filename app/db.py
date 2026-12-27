@@ -209,11 +209,17 @@ def tx():
     conn = connect()
     try:
         yield conn
+        dirty = conn.total_changes > 0
         conn.commit()
+        if dirty:
+            from . import backup
+            backup.mark_dirty()
     except Exception as e:
         # Some refusals still record something (e.g. a bulk order waiting for her approval).
         if getattr(e, "commit_before_raise", False):
             conn.commit()
+            from . import backup
+            backup.mark_dirty()
         else:
             conn.rollback()
         raise
