@@ -11,7 +11,7 @@ from pydantic import BaseModel, field_validator
 
 from .. import config
 from ..db import log_event, now_iso, today, tx
-from ..services import BusinessRuleError, NeedsSellerApproval, briefing, inventory, listings, orders, safety
+from ..services import BusinessRuleError, NeedsSellerApproval, briefing, fssai, inventory, listings, orders, safety, schemes
 
 
 def check_key(x_didi_key: str = Header(default="")):
@@ -308,6 +308,52 @@ def update_profile(body: Profile):
         conn.execute(f"UPDATE sellers SET {body.field}=? WHERE id=?", (value, body.seller_id))
         log_event(conn, body.seller_id, "profile", f"{body.field} set to {value}.")
         return f"Saved the {body.field.replace('_', ' ').replace('upi id', 'UPI id').replace('fssai number', 'food licence (F S S A I) number')}: {value}."
+    return run(f)
+
+
+# ---------- government schemes & FSSAI ----------
+
+class Schemes(Base):
+    field: str | None = None           # a detail she just told: age | state | shg_months | workers | new_unit |
+    value: str | int | float | bool | None = None   # loan_need | project_cost | loan_default | family_income
+
+
+@router.post("/schemes")
+def find_schemes(body: Schemes):
+    """Saves one answer (if given) and returns either the next question or the best two schemes."""
+    def f(conn):
+        st = schemes.answer_and_check(conn, body.seller_id, body.field, body.value)
+        return {"say": st["say"], "next_field": st["next_field"],
+                "eligible": [r["scheme"] for r in st["eligible"]]}
+    return run(f)
+
+
+class Fssai(Base):
+    action: str = "status"             # status | turnover | document | applied | registered
+    value: str | int | float | None = None   # turnover amount, document name, or the 14-digit number
+    have: bool | str | None = True
+
+
+@router.post("/fssai")
+def fssai_tool(body: Fssai):
+    def f(conn):
+        a = body.action.strip().lower()
+        if a == "turnover":
+            fssai.set_turnover(conn, body.seller_id, body.value)
+        elif a == "document":
+            doc = str(body.value or "").lower().replace(" ", "_")
+            doc = {"id": "identity_proof", "identity": "identity_proof", "id_proof": "identity_proof",
+                   "address": "kitchen_address_proof", "address_proof": "kitchen_address_proof",
+                   "products": "product_list", "photograph": "photo"}.get(doc, doc)
+            have = body.have if isinstance(body.have, bool) else not str(body.have).lower().startswith(("n", "f"))
+            fssai.mark_document(conn, body.seller_id, doc, have)
+        elif a == "applied":
+            fssai.advance(conn, body.seller_id, "applied")
+        elif a == "registered":
+            fssai.advance(conn, body.seller_id, "registered", str(body.value or ""))
+        elif a != "status":
+            raise BusinessRuleError("Say status, turnover, document, applied or registered.")
+        return {"say": fssai.explain(fssai.application(conn, body.seller_id))}
     return run(f)
 
 

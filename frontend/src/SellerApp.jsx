@@ -11,10 +11,11 @@ import Maal from './screens/Maal'
 import Paise from './screens/Paise'
 import Safar from './screens/Safar'
 import { Shikayat, Grahak, Products, Calls, Settings } from './screens/Aur'
+import { Schemes, Fssai } from './screens/Sarkari'
 import Dashboard from './screens/Dashboard'
 import { LayoutProvider, useWideScreen } from './lib/layout'
 
-const SUB = { shikayat: Shikayat, grahak: Grahak, products: Products, calls: Calls, settings: Settings }
+const SUB = { shikayat: Shikayat, grahak: Grahak, products: Products, calls: Calls, settings: Settings, schemes: Schemes, fssai: Fssai }
 const TAB = { aaj: Dashboard, orders: Orders, maal: Maal, paise: Paise }
 
 // #/orders, #/aur/shikayat ... -> which tab and sub-screen to show

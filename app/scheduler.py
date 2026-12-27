@@ -5,7 +5,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 from . import config
 from .db import now, rows, tx
-from .services import briefing, inventory, reminders, sarvam_calls
+from .services import briefing, fssai, inventory, orders, reminders, sarvam_calls
 
 log = logging.getLogger("didi.scheduler")
 
@@ -30,9 +30,22 @@ def daily_jobs() -> dict:
         sellers = rows(conn.execute("SELECT id FROM sellers WHERE phone NOT LIKE 'old:%'"))
         reorder = sum(reminders.reorder_reminders(conn, s["id"]) for s in sellers)
         payment = sum(reminders.payment_reminders(conn, s["id"]) for s in sellers)
-    out = {"expired_batches": len(expired), "reorder_reminders": reorder, "payment_reminders": payment}
+        fssai_calls = fssai_reminders(conn)
+    out = {"expired_batches": len(expired), "reorder_reminders": reorder, "payment_reminders": payment,
+           "fssai_reminders": fssai_calls}
     log.info("Daily jobs: %s", out)
     return out
+
+
+def fssai_reminders(conn) -> int:
+    """Applied for FSSAI but no number yet: a short call every 7 days until it is saved."""
+    n = 0
+    for a in fssai.due_reminders(conn):
+        s = orders.seller(conn, a["seller_id"])
+        sarvam_calls.place_call(conn, s, "fssai", "FSSAI number reminder", fssai.reminder_note(conn, s["id"]))
+        fssai.mark_reminded(conn, s["id"])
+        n += 1
+    return n
 
 
 def start() -> BackgroundScheduler:

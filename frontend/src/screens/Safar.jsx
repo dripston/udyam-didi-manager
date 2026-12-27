@@ -7,6 +7,7 @@ import { rupees } from '../lib/format'
 
 const BADGE_ICON = { pehla_batch: 'jar', pehla_grahak: 'parcel', rs_1000: 'coin', safety_first: 'shield', fssai: 'star', diye_30: 'diya' }
 const MENU = [
+  { id: 'schemes', icon: 'gullak' }, { id: 'fssai', icon: 'star' },
   { id: 'shikayat', icon: 'shield' }, { id: 'grahak', icon: 'priya' }, { id: 'products', icon: 'jar_lemon' },
   { id: 'calls', icon: 'speaker' }, { id: 'settings', icon: 'sun' }, { id: 'demo', icon: 'ramesh' },
 ]

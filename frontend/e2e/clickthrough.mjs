@@ -132,7 +132,7 @@ await fetch(BASE + '/api/demo/reset', { method: 'POST' })
     await toastSeen(page)
     await page.locator('#set-upi_id').fill('no-at-sign')
     await page.locator('form:has(#set-upi_id) button').click()
-    await page.waitForSelector('.toasts .dialog:has-text("name@bank")', { timeout: 10000 })
+    await page.waitForSelector('.toasts .dialog:has-text("UPI id")', { timeout: 10000 })
   })
   await step('products: change a price', async () => {
     await page.goto(BASE + '/app/#/aur/products'); await page.waitForSelector('.pricechip')
@@ -235,8 +235,7 @@ await fetch(BASE + '/api/demo/reset', { method: 'POST' })
     await page.locator('form button[type=submit]').click()
     await page.getByRole('button', { name: 'Talk here instead' }).waitFor()
   })
-  await step('onboarding: "call me" says calls are off on this server', async () => {
-    await page.getByRole('button', { name: 'Didi, call me' }).click()
+  await step('onboarding: Didi calls at once; this server says calls are off', async () => {
     await page.waitForSelector('text=not switched on', { timeout: 15000 })
   })
   await step('(AI) onboarding: talk fills the live checklist', async () => {

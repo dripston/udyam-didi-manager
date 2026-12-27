@@ -58,6 +58,12 @@ TOOLS = [
         {"issue_id": N, "decision": S}, ["issue_id", "decision"]),
     _fn("availability", "Pause new orders for some days, or resume. action: pause | resume.", {"action": S, "days": N}, ["action"]),
     _fn("set_price", "Change the price or lowest price of a pack.", {"product": S, "pack": S, "price": N, "min_price": N}, ["product"]),
+    _fn("schemes", "Government schemes or loans she can get (PMFME, Mudra, SHG loans...). Call with no arguments to check; "
+        "when she answers a question about herself, pass field (age | state | shg_months | workers | new_unit | loan_need | "
+        "project_cost | loan_default | family_income) and value in her words.", {"field": S, "value": S}),
+    _fn("fssai", "FSSAI food licence / registration help. action: status | turnover (value = sales per year) | "
+        "document (value = photo | identity_proof | kitchen_address_proof | product_list) | applied | registered (value = 14-digit number).",
+        {"action": S, "value": S}, ["action"]),
 ]
 
 SYSTEM = """You are Didi, the business assistant inside the app of {name}, who sells home-made \
@@ -84,6 +90,8 @@ def _executor(seller_id: str, allowed: set | None = None):
         "set_price": lambda a: vt.set_price(vt.SetPrice(seller_id=seller_id, **a)),
         "add_product": lambda a: vt.add_product(vt.AddProduct(seller_id=seller_id, **a)),
         "update_profile": lambda a: vt.update_profile(vt.Profile(seller_id=seller_id, **a)),
+        "schemes": lambda a: vt.find_schemes(vt.Schemes(seller_id=seller_id, **a)),
+        "fssai": lambda a: vt.fssai_tool(vt.Fssai(seller_id=seller_id, **a)),
     }
     if allowed is not None:
         handlers = {k: v for k, v in handlers.items() if k in allowed}

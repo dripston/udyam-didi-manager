@@ -9,7 +9,8 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from ..db import log_event, now_iso, row, rows, today, tx
-from ..services import BusinessRuleError, briefing, game, inventory, listings, orders, safety, sarvam_calls, speech
+from ..services import (BusinessRuleError, briefing, fssai, game, inventory, listings, orders, safety, sarvam_calls,
+                        schemes, speech)
 
 router = APIRouter(prefix="/api", tags=["back office"])
 
@@ -367,6 +368,49 @@ def set_profile(sid: str, body: ProfileField):
 class Pause(BaseModel):
     action: str
     days: int | None = None
+
+
+# ---------- government schemes & FSSAI ----------
+
+@router.get("/sellers/{sid}/schemes")
+def scheme_state(sid: str):
+    return guard(lambda c: schemes.answer_and_check(c, sid))
+
+
+class SchemeAnswer(BaseModel):
+    field: str
+    value: str | int | float | bool
+
+
+@router.post("/sellers/{sid}/schemes")
+def scheme_answer(sid: str, body: SchemeAnswer):
+    return guard(lambda c: schemes.answer_and_check(c, sid, body.field, body.value))
+
+
+@router.get("/sellers/{sid}/fssai")
+def fssai_state(sid: str):
+    return guard(lambda c: fssai.state(c, sid))
+
+
+class FssaiStep(BaseModel):
+    action: str                        # turnover | document | applied | registered
+    value: str | int | float | None = None
+    have: bool = True
+
+
+@router.post("/sellers/{sid}/fssai")
+def fssai_step(sid: str, body: FssaiStep):
+    def f(c):
+        if body.action == "turnover":
+            fssai.set_turnover(c, sid, body.value)
+        elif body.action == "document":
+            fssai.mark_document(c, sid, str(body.value), body.have)
+        elif body.action in ("applied", "registered"):
+            fssai.advance(c, sid, body.action, None if body.value is None else str(body.value))
+        else:
+            raise BusinessRuleError("Unknown step.")
+        return fssai.state(c, sid)
+    return guard(f)
 
 
 @router.post("/sellers/{sid}/availability")

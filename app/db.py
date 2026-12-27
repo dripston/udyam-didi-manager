@@ -176,6 +176,31 @@ CREATE TABLE IF NOT EXISTS events (
     read_back INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS scheme_profiles (
+    seller_id TEXT PRIMARY KEY,
+    data TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS scheme_results (
+    seller_id TEXT NOT NULL,
+    scheme_id TEXT NOT NULL,
+    eligible INTEGER NOT NULL,
+    failed_rules TEXT NOT NULL,
+    missing TEXT NOT NULL,
+    rules_version TEXT NOT NULL,
+    checked_at TEXT NOT NULL,
+    PRIMARY KEY (seller_id, scheme_id)
+);
+CREATE TABLE IF NOT EXISTS fssai_applications (
+    seller_id TEXT PRIMARY KEY,
+    reg_type TEXT,
+    turnover INTEGER,
+    documents TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'not_started',
+    applied_on TEXT,
+    last_reminder TEXT,
+    updated_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_orders_seller ON orders(seller_id, status);
 CREATE INDEX IF NOT EXISTS idx_messages_customer ON messages(customer_id, id);
 CREATE INDEX IF NOT EXISTS idx_alloc_batch ON allocations(batch_id);
