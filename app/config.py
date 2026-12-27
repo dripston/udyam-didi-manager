@@ -37,6 +37,8 @@ SARVAM_DEPLOYMENT_ID = env("SARVAM_DEPLOYMENT_ID")
 WHATSAPP_TOKEN = env("WHATSAPP_TOKEN")
 WHATSAPP_PHONE_NUMBER_ID = env("WHATSAPP_PHONE_NUMBER_ID")
 WHATSAPP_VERIFY_TOKEN = env("WHATSAPP_VERIFY_TOKEN", "didi-verify")
+WHATSAPP_APP_SECRET = env("WHATSAPP_APP_SECRET")           # checks that a webhook call really comes from Meta
+WHATSAPP_SELLER_ID = env("WHATSAPP_SELLER_ID", "lakshmi")  # whose shop the WhatsApp number belongs to
 
 # Business rules that are not per-seller
 MIN_SHELF_DAYS_AT_SALE = 3      # never sell a batch that expires within this many days

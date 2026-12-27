@@ -152,3 +152,20 @@ def test_partial_upi_corrections_in_code():
     assert f("rehan@canara", "no it's rehaan") == "rehaan@canara"
     assert f("rehaan@canara", "It's double A N") is None
     assert f("rehan@canara", "pickup only") is None
+
+
+def test_whatsapp_webhook_checks_meta_signature(seeded, monkeypatch):
+    import hashlib, hmac, json
+    from app import config
+    from app.services import customer_agent
+    got = []
+    monkeypatch.setattr(config, "WHATSAPP_APP_SECRET", "s3cret")
+    monkeypatch.setattr(customer_agent, "handle_message", lambda *a: got.append(a))
+    body = json.dumps({"entry": [{"changes": [{"value": {"metadata": {"phone_number_id": "1"},
+            "contacts": [{"wa_id": "919000000001", "profile": {"name": "Asha"}}],
+            "messages": [{"from": "919000000001", "type": "text", "text": {"body": "hi"}}]}}]}]}).encode()
+    sig = "sha256=" + hmac.new(b"s3cret", body, hashlib.sha256).hexdigest()
+    with TestClient(app) as c:
+        assert c.post("/webhooks/whatsapp", content=body, headers={"X-Hub-Signature-256": "sha256=bad"}).status_code == 403
+        assert c.post("/webhooks/whatsapp", content=body, headers={"X-Hub-Signature-256": sig}).status_code == 200
+    assert got and got[0][1] == "+919000000001" and got[0][2] == "hi"

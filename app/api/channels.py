@@ -1,4 +1,6 @@
 """Incoming channels: WhatsApp Cloud API, the WhatsApp simulator, and Sarvam call webhooks."""
+import hashlib
+import hmac
 import json
 import logging
 
@@ -29,13 +31,22 @@ def _seller_for_number(phone_number_id: str) -> str | None:
         s = row(conn.execute("SELECT id FROM sellers WHERE wa_phone_number_id=?", (phone_number_id,)))
         if s:
             return s["id"]
+        s = row(conn.execute("SELECT id FROM sellers WHERE id=?", (config.WHATSAPP_SELLER_ID,)))
+        if s:
+            return s["id"]                                  # the shop this WhatsApp number was set up for
         only = rows(conn.execute("SELECT id FROM sellers"))
         return only[0]["id"] if len(only) == 1 else None   # single-seller pilot
 
 
 @router.post("/webhooks/whatsapp")
 async def whatsapp_incoming(request: Request, background: BackgroundTasks):
-    data = await request.json()
+    raw = await request.body()
+    if config.WHATSAPP_APP_SECRET:                         # only Meta knows the app secret
+        want = "sha256=" + hmac.new(config.WHATSAPP_APP_SECRET.encode(), raw, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(want, request.headers.get("X-Hub-Signature-256", "")):
+            log.warning("WhatsApp webhook with a bad signature refused")
+            raise HTTPException(403, "bad signature")
+    data = json.loads(raw or b"{}")
     for entry in data.get("entry", []):
         for change in entry.get("changes", []):
             v = change.get("value", {})
