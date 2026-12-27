@@ -251,6 +251,22 @@ def set_price(body: SetPrice):
     return run(f)
 
 
+UPI_HANDLES = {"canara", "cnrb", "okaxis", "oksbi", "okicici", "okhdfcbank", "ybl", "ibl", "axl", "paytm", "upi",
+               "sbi", "icici", "hdfc", "hdfcbank", "axis", "axisbank", "kotak", "pnb", "boi", "apl", "ptyes",
+               "ptsbi", "ptaxis", "pthdfc", "fbl", "yesbank", "idfcbank", "federal", "barodampay", "unionbank",
+               "aubank", "jupiteraxis", "slice", "naviaxis", "freecharge", "airtel", "jio", "indus", "rbl", "dbs"}
+
+
+def _upi_from_handle(text: str):
+    """'rehaan.canara' or 'rehaan canara' (the speech engine lost the @) -> rehaan@canara."""
+    import re
+    t = text.strip().lower().replace("ok ", "ok")
+    m = re.fullmatch(r"([a-z0-9][a-z0-9._-]{1,60}?)[\s.]+([a-z]{2,15})", t)
+    if m and m.group(2) in UPI_HANDLES:
+        return f"{m.group(1).replace(' ', '')}@{m.group(2)}"
+    return None
+
+
 class Profile(Base):
     field: str                         # upi_id | fssai_number | call_time | village | delivery_note | language
     value: str
@@ -277,9 +293,10 @@ def update_profile(body: Profile):
             value = f"{h:02d}:{m:02d}"
         if body.field == "upi_id":                       # "rehaan at the rate ok axis" -> rehaan@okaxis
             from ..services.onboarding import spoken_upi
-            value = spoken_upi(value, True) or value.replace(" ", "").lower()
+            value = spoken_upi(value, True) or _upi_from_handle(value) or value.replace(" ", "").lower()
         if body.field == "upi_id" and "@" not in value:
-            raise BusinessRuleError("A UPI id looks like name@bank. Please spell it again.")
+            raise BusinessRuleError("Could not catch the bank part of the UPI id. Ask her once to say it "
+                                    "like name at the rate bank; if it still fails, tell her she can type it in the app.")
         conn.execute(f"UPDATE sellers SET {body.field}=? WHERE id=?", (value, body.seller_id))
         log_event(conn, body.seller_id, "profile", f"{body.field} set to {value}.")
         return f"Saved the {body.field.replace('_', ' ').replace('upi id', 'UPI id').replace('fssai number', 'FSSAI number')}: {value}."

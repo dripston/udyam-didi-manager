@@ -293,3 +293,7 @@ def test_call_saves_a_spoken_upi_id(seeded, monkeypatch):
                    json={"seller_id": "lakshmi", "field": "upi_id", "value": "rehaan at the rate ok axis"})
         assert r.status_code == 200, r.text
         assert c.get("/api/sellers/lakshmi/setup").json()["seller"]["upi_id"] == "rehaan@okaxis"
+        for heard in ("rehaan.canara", "rehaan canara"):      # what the speech engine really sent on a call
+            c.post("/voice/update-profile", headers={"X-Didi-Key": config.DIDI_TOOL_KEY},
+                   json={"seller_id": "lakshmi", "field": "upi_id", "value": heard})
+            assert c.get("/api/sellers/lakshmi/setup").json()["seller"]["upi_id"] == "rehaan@canara"
