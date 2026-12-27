@@ -52,6 +52,11 @@ async def whatsapp_incoming(request: Request, background: BackgroundTasks):
             v = change.get("value", {})
             seller_id = _seller_for_number(v.get("metadata", {}).get("phone_number_id", ""))
             names = {c.get("wa_id"): c.get("profile", {}).get("name") for c in v.get("contacts", [])}
+            for st in v.get("statuses", []):                 # delivery reports: sent / delivered / read / failed
+                errs = "; ".join(f"{e.get('code')} {e.get('title')} {e.get('error_data', {}).get('details', '')}"
+                                 for e in st.get("errors", []))
+                (log.warning if errs else log.info)("WhatsApp message to ...%s %s %s", st.get("recipient_id", "")[-4:],
+                                                    st.get("status"), errs)
             for m in v.get("messages", []):
                 if not seller_id:
                     log.warning("No seller for WhatsApp number %s", v.get("metadata"))
