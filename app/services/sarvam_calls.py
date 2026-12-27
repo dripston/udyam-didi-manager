@@ -78,18 +78,28 @@ def place_call(conn, seller: dict, kind: str, reason: str = "") -> dict:
 
 
 def register_inbound_caller(seller: dict) -> str:
-    """Tell the inbound deployment that this phone number belongs to this seller."""
-    if not (platform_enabled() and config.SARVAM_DEPLOYMENT_ID):
+    """Tell the inbound deployment that this phone number belongs to this seller, so when she dials
+    Didi the call opens on her own shop. (Sarvam's streaming route refuses deployments, so this
+    uploads a one-row CSV plus its column mapping.)"""
+    if not (platform_enabled() and config.SARVAM_DEPLOYMENT_ID) or DEMO_NUMBER.match(seller["phone"]):
         return "skipped"
+    import csv, io, json
     url = (f"{APPS}/scheduling/v1/orgs/{config.SARVAM_ORG_ID}/workspaces/{config.SARVAM_WORKSPACE_ID}"
-           f"/deployments/{config.SARVAM_DEPLOYMENT_ID}/cohorts/stream")
-    body = {"name": f"seller-{seller['id']}"[:50],
-            "users": [{"user_phone_number": seller["phone"], "user_identifier": seller["id"],
-                       "app_variables": {"seller_id": seller["id"], "seller_name": seller["name"],
-                                         "call_reason": "inbound"},
-                       "app_overrides": {"initial_language_name": seller["language"]}}]}
+           f"/deployments/{config.SARVAM_DEPLOYMENT_ID}/cohorts/upload")
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["phone", "seller_id", "seller_name", "call_reason", "language"])
+    w.writerow([seller["phone"], seller["id"], seller["name"], "inbound", seller.get("language") or "Hindi"])
+    mapping = {"phone_number": {"column_name": "phone", "country_code": "IN"},
+               "app_variables": {"seller_id": {"column_name": "seller_id", "required": True},
+                                 "seller_name": {"column_name": "seller_name", "required": True},
+                                 "call_reason": {"column_name": "call_reason"}},
+               "app_overrides": {"initial_language_name": {"column_name": "language"}}}
+    headers = {k: v for k, v in _headers().items() if k.lower() != "content-type"}
     try:
-        r = httpx.post(url, headers=_headers(), json=body, timeout=20)
+        r = httpx.post(url, headers=headers, timeout=20, data={"name": f"seller-{seller['id']}"[:50]},
+                       files={"cohort_file": ("seller.csv", buf.getvalue(), "text/csv"),
+                              "cohort_transformation_file": ("mapping.json", json.dumps(mapping), "application/json")})
         return "registered" if r.status_code < 300 else f"failed: {r.status_code} {r.text[:150]}"
     except httpx.HTTPError as e:
         return f"failed: {e}"
