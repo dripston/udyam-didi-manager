@@ -248,3 +248,9 @@ def warm_translations() -> None:
             except Exception as e:                       # warming is best effort
                 log.warning("warm %s failed: %s", lang, e)
                 return
+    # Didi's voice for the fixed lines, in the two most used languages (the host's disk is wiped on restart)
+    fixed = [*QUESTIONS.values(), "That is fine, I will remind you later.", "I have noted how customers get your food.",
+             "I have noted your FSSAI number.", "Sorry, I did not catch that."]
+    for lang in ("en-IN", "hi-IN"):
+        for text in fixed:
+            speech.tts(text if lang == "en-IN" else speech.translate(text, lang), lang)
