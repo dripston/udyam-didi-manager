@@ -2,12 +2,13 @@
 
 No language model runs on a tap, so every answer is instant and can't be misread. Only a typed
 question ("does it have garlic?", a message in Hindi) goes to Didi (customer_agent)."""
+import json
 import re
-from datetime import date
+from datetime import date, timedelta
 from html import escape
 
 from .. import config
-from ..db import now_iso, rows, tx
+from ..db import now, now_iso, row, rows, tx
 from . import BusinessRuleError, NeedsSellerApproval, customer_agent, inventory, messaging, orders
 
 GREETING = re.compile(r"^\s*(/start|/menu|/orders|hi+|hello|hey|namaste|namaskar|menu|order|start|"
@@ -63,23 +64,81 @@ def _product(conn, s: dict, sku_id: int) -> tuple[str, dict]:
             _kb(nums[:3], nums[3:], [_btn("⬅ Back", "back")]))
 
 
-def _summary(conn, s: dict, sku_id: int, n: int) -> tuple[str, dict]:
+def _offers_delivery(s: dict) -> bool:
+    return (s.get("delivery_fee") or 0) > 0 or "deliver" in (s.get("delivery_note") or "").lower()
+
+
+def _line(conn, s: dict, sku_id: int, n: int) -> tuple[str, float]:
     sk = _sku(conn, s, sku_id)
-    q = orders.quote_price(s, sk, n)
-    where = escape(s.get("delivery_note") or "Pickup from her home")
-    return (f"{n} × {escape(sk['product_name'])} {escape(sk['label'])} = <b>₹{q['total']:g}</b>\n"
-            f"🏠 {where}\n\nPlace this order?",
-            _kb([_btn("✅ Confirm order", f"c:{sku_id}:{n}"), _btn("✖ Cancel", "back")]))
+    total = orders.quote_price(s, sk, n)["total"]
+    return f"{n} × {escape(sk['product_name'])} {escape(sk['label'])} = ₹{total:g}", total
 
 
-def _confirm(conn, s: dict, cid: int, sku_id: int, n: int) -> tuple[str, dict | None]:
+def _summary(conn, s: dict, sku_id: int, n: int) -> tuple[str, dict]:
+    line, _ = _line(conn, s, sku_id, n)
+    note = escape(s.get("delivery_note") or "Pickup from her home")
+    if not _offers_delivery(s):
+        return (f"<b>{line}</b>\n🏠 {note}\n\nPlace this order?",
+                _kb([_btn("✅ Confirm order", f"c:{sku_id}:{n}"), _btn("✖ Cancel", "back")]))
+    fee = s.get("delivery_fee") or 0
+    return (f"<b>{line}</b>\nℹ️ {note}\n\nPickup or home delivery?",
+            _kb([_btn("🏠 Pickup", f"c:{sku_id}:{n}")],
+                [_btn(f"🛵 Home delivery (+₹{fee:g})" if fee else "🛵 Home delivery (free)", f"d:{sku_id}:{n}")],
+                [_btn("✖ Cancel", "back")]))
+
+
+def _delivery(conn, s: dict, cid: int, sku_id: int, n: int) -> tuple[str, dict]:
+    """Delivery chosen: confirm the saved address, or ask her customer to type one."""
+    addr = row(conn.execute("SELECT address FROM customers WHERE id=?", (cid,)))["address"]
+    if not addr:
+        return _ask_address(conn, s, cid, sku_id, n)
+    line, total = _line(conn, s, sku_id, n)
+    fee = s.get("delivery_fee") or 0
+    return (f"<b>{line}</b>\n🛵 Delivery ₹{fee:g} · total <b>₹{total + fee:g}</b>\n"
+            f"📍 {escape(addr)}\n\nPlace this order?",
+            _kb([_btn("✅ Confirm delivery", f"cd:{sku_id}:{n}")],
+                [_btn("✏️ Change address", f"a:{sku_id}:{n}"), _btn("✖ Cancel", "back")]))
+
+
+def _ask_address(conn, s: dict, cid: int, sku_id: int, n: int) -> tuple[str, dict]:
+    conn.execute("UPDATE order_drafts SET status='used' WHERE customer_id=? AND status='tg_address'", (cid,))
+    conn.execute("INSERT INTO order_drafts (seller_id, customer_id, payload, summary, total, after_message_id, status,"
+                 " created_at) VALUES (?,?,?,?,?,?,?,?)",
+                 (s["id"], cid, json.dumps({"sku": sku_id, "n": n}), "", 0, 0, "tg_address", now_iso()))
+    return ("📍 Please type your full delivery address (house, street, village) and send it.",
+            _kb([_btn("✖ Cancel", "back")]))
+
+
+def _address_given(conn, s: dict, cid: int, text: str) -> tuple[str, dict] | None:
+    """The message right after we asked for an address is the address."""
+    d = row(conn.execute("SELECT * FROM order_drafts WHERE customer_id=? AND status='tg_address' AND created_at>=? "
+                         "ORDER BY id DESC", (cid, (now() - timedelta(minutes=30)).isoformat(timespec="seconds"))))
+    if not d:
+        return None
+    conn.execute("UPDATE order_drafts SET status='used' WHERE id=?", (d["id"],))
+    if text.startswith("/"):
+        return None
+    if len(text) < 6:
+        p = json.loads(d["payload"])
+        return _ask_address(conn, s, cid, p["sku"], p["n"])
+    conn.execute("UPDATE customers SET address=? WHERE id=?", (text[:300], cid))
+    _store(conn, cid, "in", f"Delivery address: {text[:300]}")
+    p = json.loads(d["payload"])
+    return _delivery(conn, s, cid, p["sku"], p["n"])
+
+
+def _confirm(conn, s: dict, cid: int, sku_id: int, n: int, mode: str = "pickup") -> tuple[str, dict | None]:
+    addr = row(conn.execute("SELECT address FROM customers WHERE id=?", (cid,)))["address"] if mode == "delivery" else None
+    if mode == "delivery" and not addr:
+        return _ask_address(conn, s, cid, sku_id, n)
     try:
-        o = orders.create_order(conn, s["id"], cid, [{"sku_id": sku_id, "packs": n}], "pickup", "telegram")
+        o = orders.create_order(conn, s["id"], cid, [{"sku_id": sku_id, "packs": n}], mode, "telegram", addr)
     except NeedsSellerApproval as e:
         return f"🙏 {escape(str(e))}", None
     _store(conn, cid, "in", f"Ordered {n} × pack {sku_id} on Telegram")
     text = (f"✅ <b>Order #{o['order_id']} placed!</b>\n{escape(o['summary'])} · ₹{o['total']:g}\n"
-            f"Ready by {date.fromisoformat(o['due_date']):%d %b}.")
+            f"Ready by {date.fromisoformat(o['due_date']):%d %b}.\n" +
+            (f"🛵 Delivery to: {escape(addr)}" if addr else f"🏠 {escape(s.get('delivery_note') or 'Pickup from her home')}"))
     if s.get("upi_id"):
         text += (f"\n\n💳 Pay ₹{o['total']:g} by UPI to:\n<code>{escape(s['upi_id'])}</code>\n"
                  f"(tap to copy, add note \"Order {o['order_id']}\")")
@@ -136,6 +195,12 @@ def on_button(cb: dict) -> None:
                 text, kb = _summary(conn, s, *nums)
             elif kind == "c":
                 text, kb = _confirm(conn, s, cid, *nums)
+            elif kind == "d":
+                text, kb = _delivery(conn, s, cid, *nums)
+            elif kind == "a":
+                text, kb = _ask_address(conn, s, cid, *nums)
+            elif kind == "cd":
+                text, kb = _confirm(conn, s, cid, *nums, mode="delivery")
             elif kind == "paid":
                 text, new = _paid(conn, s, cid, *nums), True
             else:
@@ -152,7 +217,14 @@ def on_button(cb: dict) -> None:
 
 
 def on_text(chat: int, text: str, name: str | None) -> None:
-    """A typed message: a greeting opens the menu at once; anything else is a question for Didi."""
+    """A typed message: an address we asked for, a greeting (opens the menu at once), else a question for Didi."""
+    with tx() as conn:
+        s = orders.seller(conn, config.TELEGRAM_SELLER_ID)
+        cid = orders.get_or_create_customer(conn, s["id"], f"tg:{chat}", name)["id"]
+        got = _address_given(conn, s, cid, text)
+    if got:
+        messaging.telegram("sendMessage", chat_id=chat, text=got[0], parse_mode="HTML", reply_markup=got[1])
+        return
     if text.startswith("/orders"):
         with tx() as conn:
             s = orders.seller(conn, config.TELEGRAM_SELLER_ID)

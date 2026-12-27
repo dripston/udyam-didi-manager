@@ -194,7 +194,7 @@ def test_telegram_shop_orders_with_buttons_and_no_model(seeded, monkeypatch):
         c.post("/webhooks/telegram", headers=H, json=tap(product))
         assert calls[-1][0] == "editMessageText" and "How many" in calls[-1][1]["text"]
         c.post("/webhooks/telegram", headers=H, json=tap(f"q:{product[2:]}:2"))
-        assert "Place this order" in calls[-1][1]["text"]
+        assert any(b.startswith("c:") for b in buttons())
         c.post("/webhooks/telegram", headers=H, json=tap(f"c:{product[2:]}:2"))
         assert "placed" in calls[-1][1]["text"]
         paid = next(b for b in buttons() if b.startswith("paid:"))
@@ -223,3 +223,32 @@ def test_telegram_replies_keep_the_chat_id(seeded, monkeypatch):
         assert cust["phone"] == "tg:9876543210"
         assert messaging.send(conn, config.TELEGRAM_SELLER_ID, cust["id"], "Namaste") == "sent"
     assert sent[-1][1]["chat_id"] == "9876543210" and sent[-1][1]["text"] == "Namaste"
+
+
+def test_telegram_home_delivery_asks_address_once(seeded, monkeypatch):
+    from app import config
+    from app.services import messaging
+    from app.db import tx, row
+    calls = []
+    monkeypatch.setattr(config, "TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setattr(messaging, "telegram", lambda method, **p: calls.append((method, p)) or {"ok": True})
+    with tx() as conn:
+        conn.execute("UPDATE sellers SET delivery_fee=20 WHERE id=?", (config.TELEGRAM_SELLER_ID,))
+    H = {"X-Telegram-Bot-Api-Secret-Token": messaging.telegram_secret()}
+    tap = lambda d: {"callback_query": {"id": "1", "data": d, "message": {"message_id": 5, "chat": {"id": 888, "type": "private"}}}}
+    say = lambda t: {"message": {"chat": {"id": 888, "type": "private"}, "text": t}}
+    buttons = lambda: [b["callback_data"] for r in calls[-1][1]["reply_markup"]["inline_keyboard"] for b in r]
+    with TestClient(app) as c:
+        c.post("/webhooks/telegram", headers=H, json=say("/start"))
+        sku = next(b for b in buttons() if b.startswith("p:"))[2:]
+        c.post("/webhooks/telegram", headers=H, json=tap(f"q:{sku}:1"))
+        assert f"d:{sku}:1" in buttons() and "+₹20" in str(calls[-1][1]["reply_markup"])
+        c.post("/webhooks/telegram", headers=H, json=tap(f"d:{sku}:1"))
+        assert "address" in calls[-1][1]["text"]
+        c.post("/webhooks/telegram", headers=H, json=say("House 12, Temple Street, Rampur"))
+        assert "Temple Street" in calls[-1][1]["text"] and f"cd:{sku}:1" in buttons()
+        c.post("/webhooks/telegram", headers=H, json=tap(f"cd:{sku}:1"))
+        assert "placed" in calls[-1][1]["text"] and "Delivery to" in calls[-1][1]["text"]
+    with tx() as conn:
+        o = row(conn.execute("SELECT o.* FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.phone='tg:888'"))
+        assert o["delivery_mode"] == "delivery" and o["notes"] == "House 12, Temple Street, Rampur"
