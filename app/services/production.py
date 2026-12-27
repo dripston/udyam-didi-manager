@@ -45,4 +45,17 @@ def call_if_needed(seller_id: str) -> dict | None:
             return None
         what = "; ".join(f"{n['qty']:g} {n['unit']} {n['product']}" for n in need)
         log.info("production call for %s: %s", seller_id, what)
-        return sarvam_calls.place_call(conn, orders.seller(conn, seller_id), "production", f"To make: {what}")
+        return sarvam_calls.place_call(conn, orders.seller(conn, seller_id), "production", f"To make: {what}",
+                                       note=note(need))
+
+
+def note(need: list[dict]) -> str:
+    """What Didi says on the call, ready before it starts (no lookup while she waits)."""
+    from .briefing import _d
+    parts = []
+    for n in need:
+        k = len(n["order_ids"].split(","))
+        shop = ", ".join(f"{x['qty']:g} {x['unit']} {x['material']}" for x in n["shopping"])
+        parts.append(f"Make {n['qty']:g} {n['unit']} of {n['product']} for {k} order{'s' if k > 1 else ''} "
+                     f"({n['customers']}), promised by {_d(n['due'])}." + (f" To buy: {shop}." if shop else ""))
+    return " ".join(parts)

@@ -30,8 +30,9 @@ def _headers() -> dict:
     return {"X-API-Key": config.SARVAM_WORKSPACE_API_KEY, "Content-Type": "application/json"}
 
 
-def place_call(conn, seller: dict, kind: str, reason: str = "") -> dict:
-    """kind: 'briefing' (morning call) or 'urgent' (health complaint, needs her now)."""
+def place_call(conn, seller: dict, kind: str, reason: str = "", note: str = "") -> dict:
+    """kind: briefing (morning) | urgent (health complaint) | setup | inbound (she wants to talk) |
+    production (cook for orders). note reaches the agent as call_note, so it can speak at once."""
     ts = now_iso()
     cur = conn.execute(
         "INSERT INTO calls (seller_id, kind, status, summary, created_at, updated_at) VALUES (?,?,?,?,?,?)",
@@ -51,7 +52,7 @@ def place_call(conn, seller: dict, kind: str, reason: str = "") -> dict:
             "connection_config": {"connection_id": config.SARVAM_CONNECTION_ID,
                                   "agent_phone_number": config.SARVAM_AGENT_PHONE},
             "agent_variables": {"seller_id": seller["id"], "seller_name": seller["name"],
-                                "call_reason": kind},
+                                "call_reason": kind, "call_note": note},
             "app_overrides": {"initial_language_name": seller["language"]},
         },
         "user_config": {"user_phone_number": seller["phone"]},

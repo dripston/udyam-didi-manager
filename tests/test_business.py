@@ -65,7 +65,7 @@ def test_demo_flow_batch_order_cook_call(seeded, monkeypatch):
     her next batch fills the waiting order."""
     from app.services import production, sarvam_calls
     placed = []
-    monkeypatch.setattr(sarvam_calls, "place_call", lambda conn, s, kind, reason="": placed.append((kind, reason)) or {"status": "queued"})
+    monkeypatch.setattr(sarvam_calls, "place_call", lambda conn, s, kind, reason="", note="": placed.append((kind, reason, note)) or {"status": "queued"})
     with tx() as conn:
         mango = inventory.find_product(conn, seeded, "Mango Pickle")
         inventory.correct_stock(conn, seeded, "Mango Pickle", 0)
@@ -78,6 +78,7 @@ def test_demo_flow_batch_order_cook_call(seeded, monkeypatch):
         assert "To make for orders already taken: 1 kg of Mango Pickle" in str(briefing.compose(conn, seeded)["say"])
     production.call_if_needed(seeded)
     assert placed and placed[0][0] == "production" and "1 kg Mango Pickle" in placed[0][1]
+    assert placed[0][2].startswith("Make 1 kg of Mango Pickle for 1 order (Meena), promised by")
     with tx() as conn:
         b = inventory.add_batch(conn, seeded, "Mango Pickle", 1.5)          # she cooks it
         assert b["filled_orders"] == [o["order_id"]]
