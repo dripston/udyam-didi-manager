@@ -37,7 +37,7 @@ export function BatchForm({ product, qty, onClose }) {
         <input type="number" inputMode="decimal" step="0.5" min="0.5" required value={q} onChange={(e) => setQ(e.target.value)} />
         <label className="f">{t('maal.made_when')}</label>
         <input type="number" inputMode="numeric" min="0" max="30" value={ago} onChange={(e) => setAgo(e.target.value)} />
-        <div className="btns"><Btn icon={productSprite(p)} type="submit">{t('act.save')}</Btn></div>
+        <div className="btns"><Btn icon={productSprite(p)} type="submit" disabled={!p}>{p ? t('act.save') : t('loading')}</Btn></div>
       </form>
     </Sheet>
   )
@@ -64,7 +64,7 @@ export function StockForm({ product, onClose }) {
         </select>
         <label className="f">{t('maal.counted')}</label>
         <input type="number" inputMode="decimal" step="0.1" min="0" required value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="btns"><Btn type="submit">{t('act.save')}</Btn></div>
+        <div className="btns"><Btn type="submit" disabled={!p}>{p ? t('act.save') : t('loading')}</Btn></div>
       </form>
     </Sheet>
   )
@@ -84,6 +84,7 @@ export function OrderForm({ onClose }) {
   const price = skus.find((s) => s.label === pack)?.price || 0
   const submit = async (e) => {
     e.preventDefault()
+    if (!pack) return                                 // products still loading
     const body = { ...f, product, pack, packs: Number(f.packs), customer_phone: f.customer_phone || null }
     const r = await run(() => api.addOrder(sid, body))
     if (r) onClose()
@@ -117,7 +118,7 @@ export function OrderForm({ onClose }) {
           <option value="delivery">{t('q.delivery')}</option>
         </select>
         <div className="btns" style={{ alignItems: 'center' }}>
-          <Btn icon="parcel" type="submit">{t('act.save')}</Btn>
+          <Btn icon="parcel" type="submit" disabled={!pack}>{pack ? t('act.save') : t('loading')}</Btn>
           <Num style={{ fontSize: 30 }}>₹{price * (Number(f.packs) || 0)}</Num>
         </div>
       </form>

@@ -15,6 +15,23 @@ A woman makes pickles, papad and masalas at home. Didi runs the business side:
  Seller app (frontend/, at /app) ─────────────► /api/*  (back office)
 ```
 
+## Live
+
+- App: https://udyam-didi-manager.vercel.app (landing page → start a shop, or watch the demo)
+- Android app: https://udyam-didi-manager.vercel.app/app/udyam-didi.apk (a Trusted Web Activity built with PWABuilder; opens the site full screen)
+- Backend: https://udyam-didi-api.onrender.com (Render free plan)
+
+### How it is deployed
+
+- **Frontend on Vercel**, project root `frontend/`. `npm run build:vercel` builds into `vercel-out/app` and copies `vercel-root/` (robots.txt, `.well-known/assetlinks.json` for the Android app). `vercel.json` sends `/` to `/app/` and forwards `/api/*` and `/sim/*` to Render, so the browser only ever talks to one origin (no CORS, mic works over https).
+- **Backend on Render free** (`render.yaml`). The free disk is wiped on every restart or deploy and the service sleeps after 15 minutes idle (first request then takes ~1 minute). `DIDI_SEED_DEMO=1` re-creates the demo shop on boot; **real sign-ups do not survive a restart**. Scheduled morning calls do not run while it sleeps. For real use: a paid instance with a disk, or Postgres.
+- Secrets (`SARVAM_API_KEY`, `DIDI_TOOL_KEY`) are set in Render, never in git.
+- **Android signing key**: kept outside git in `signing/` (keystore + passwords). The same key is needed for every future update and for the Play Store; `assetlinks.json` holds its fingerprint.
+
+### Onboarding
+
+`#/start`: name, mobile, village and language → shop created → a ~5 minute talk with Didi (in the browser, by voice or typing; or "Didi, call me" once `SARVAM_WORKSPACE_API_KEY` is set) → each answer is saved through the same tools the phone agent uses, and the checklist beside the talk fills in live → her app opens. There is no login yet: anyone with the link can open any shop.
+
 ## Run
 
 ```powershell
@@ -134,6 +151,8 @@ The click-through test resets the demo data first and again at the end, so run i
 - An NGO / SHG coordinator view across sellers.
 - The pack label prints in English on purpose (FSSAI labels must be in English or Hindi).
 - Hindi strings were hand-checked for the main buttons; the other 9 languages are machine translation and need a native speaker's pass.
-- SARVAM_WORKSPACE_API_KEY, so calls are actually dialled.
+- SARVAM_WORKSPACE_API_KEY, so calls are actually dialled (and the voice agent prompt needs a short `setup` call reason for the onboarding call).
+- Login (OTP on her phone) before real sellers use it; today any shop is open to anyone with the link.
+- A persistent database on the host.
 - WhatsApp Cloud API credentials, for real customer chat.
 - Later scope: cooked and perishable foods, which code currently refuses (shelf life under 7 days).

@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.udyamdidi",
+        "sha256_cert_fingerprints": ["D0:07:DD:81:98:B1:77:00:3F:7F:DC:41:48:E9:F5:79:6A:30:1C:4E:65:AA:C9:EB:F1:1B:8B:AF:9E:D8:0B:2E"]
+      }
+    }]

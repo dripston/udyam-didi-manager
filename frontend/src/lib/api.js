@@ -2,6 +2,9 @@
 // back as HTTP 400 with a sentence that is safe to show (Didi says it on the amber frame).
 export class RuleError extends Error {}
 
+// AI answers can take a while; anything else should be quick. A dropped connection must never
+// leave her staring at "working on it" forever.
+const SLOW = /\/(command|voice|setup\/|tts|translate|listing)|\/sim\//
 async function req(method, path, body) {
   let r
   try {
@@ -9,6 +12,7 @@ async function req(method, path, body) {
       method,
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(SLOW.test(path) ? 75000 : 30000),
     })
   } catch {
     throw new Error('network')

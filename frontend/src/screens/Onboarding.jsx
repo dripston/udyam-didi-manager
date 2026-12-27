@@ -127,7 +127,10 @@ function Talk({ seller, setState, onReady }) {
       setState(r.state)
       didi(r.say)
       if (r.done) setTimeout(onReady, 3500)            // let her hear Didi's goodbye first
-    } catch (x) { didi(x.message === 'network' ? t('err.network') : (x.message || t('voice.failed'))) }
+    } catch (x) {
+      didi(x.message === 'network' ? t('err.network') : (x.message || t('voice.failed')))
+      api.setupState(seller.id).then(setState).catch(() => {})   // what did get saved still shows
+    }
     setBusy(false)
   }
   const mic = async () => {

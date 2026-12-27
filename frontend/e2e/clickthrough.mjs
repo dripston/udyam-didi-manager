@@ -11,8 +11,14 @@ fs.mkdirSync(SHOTS, { recursive: true })
 const results = []
 const errors = []
 
+const current = { page: null }
+const refusals = []
 async function step(name, fn) {
-  try { await fn(); results.push(['PASS', name]) } catch (e) { results.push(['FAIL', name, String(e.message || e).split('\n')[0]]) }
+  try { await fn(); results.push(['PASS', name]) } catch (e) {
+    results.push(['FAIL', name, String(e.message || e).split('\n')[0]])
+    const pg = current.page
+    if (pg) await pg.screenshot({ path: `${SHOTS}/FAIL_${name.replace(/[^a-z0-9]+/gi, '_').slice(0, 40)}.png` }).catch(() => {})
+  }
 }
 const expect = (cond, msg) => { if (!cond) throw new Error(msg) }
 
@@ -47,9 +53,10 @@ await fetch(BASE + '/api/demo/reset', { method: 'POST' })
 {
   const ctx = await browser.newContext({ viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
   await ctx.addInitScript(() => { localStorage.setItem('didi.lang', 'en-IN'); localStorage.setItem('didi.sid', 'lakshmi') })
-  const page = await ctx.newPage()
+  const page = await ctx.newPage(); current.page = page
+  page.on('response', async (r) => { if (r.status() === 400 && r.request().method() === 'POST') refusals.push(r.url().split('/api/')[1] + ' -> ' + (await r.text().catch(() => ''))) })
   page.on('pageerror', (e) => errors.push('page: ' + e.message))
-  page.on('console', (m) => m.type() === 'error' && !/favicon|503|400 \(Bad Request\)/.test(m.text()) && errors.push('console: ' + m.text()))
+  page.on('console', (m) => m.type() === 'error' && !/favicon|503|status of 400/.test(m.text()) && errors.push('console: ' + m.text()))
   await page.goto(BASE + '/app/')
   await page.waitForSelector('.qrow')
 
@@ -90,6 +97,8 @@ await fetch(BASE + '/api/demo/reset', { method: 'POST' })
     await page.locator('.sheet input').first().fill('Test Customer')
     await page.locator('.sheet button[type=submit]').click()
     await toastSeen(page)
+    const closed = await page.locator('.sheet').waitFor({ state: 'detached', timeout: 8000 }).then(() => true).catch(() => false)
+    expect(closed, 'order refused: ' + refusals.filter((x) => x.includes('/orders')).join(' ; '))
   })
   await step('stock: record a batch', async () => {
     await tab(page, 'Stock')
@@ -175,7 +184,8 @@ await fetch(BASE + '/api/demo/reset', { method: 'POST' })
 {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   await ctx.addInitScript(() => { localStorage.setItem('didi.lang', 'en-IN'); localStorage.setItem('didi.sid', 'lakshmi') })
-  const page = await ctx.newPage()
+  const page = await ctx.newPage(); current.page = page
+  page.on('response', async (r) => { if (r.status() === 400 && r.request().method() === 'POST') refusals.push(r.url().split('/api/')[1] + ' -> ' + (await r.text().catch(() => ''))) })
   page.on('pageerror', (e) => errors.push('page: ' + e.message))
   await page.goto(BASE + '/app/'); await page.waitForSelector('.qrow')
   await step('laptop: dashboard with stock panel', async () => {
@@ -210,7 +220,8 @@ await fetch(BASE + '/api/demo/reset', { method: 'POST' })
 {
   const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 2 })
   await ctx.addInitScript(() => { if (!localStorage.getItem('didi.lang')) localStorage.setItem('didi.lang', 'en-IN') })
-  const page = await ctx.newPage()
+  const page = await ctx.newPage(); current.page = page
+  page.on('response', async (r) => { if (r.status() === 400 && r.request().method() === 'POST') refusals.push(r.url().split('/api/')[1] + ' -> ' + (await r.text().catch(() => ''))) })
   page.on('pageerror', (e) => errors.push('page: ' + e.message))
   const phone = '9' + String(Date.now()).slice(-9)
   await step('landing: shown to a device with no shop', async () => {

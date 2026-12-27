@@ -3,7 +3,7 @@
 // Built files (/app/assets/*, hashed names) and pictures: cache first.
 // Data (GET /api): network first, the last good answer when offline, so she can still see today's work.
 // Actions (POST) are never cached or queued: a button that needs the server says so when offline.
-const VERSION = 'didi-v2'
+const VERSION = 'didi-v3'
 const SHELL = ['/app/', '/app/index.html', '/app/manifest.webmanifest', '/app/favicon.png']
 
 self.addEventListener('install', (e) => {
@@ -17,6 +17,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request
   const url = new URL(req.url)
   if (req.method !== 'GET' || url.origin !== location.origin) return
+  if (url.pathname.endsWith('.apk')) return            // the app download always comes from the network
   if (url.pathname.startsWith('/api/')) {
     if (url.pathname.endsWith('/tts')) return
     e.respondWith(fetch(req).then((r) => {
