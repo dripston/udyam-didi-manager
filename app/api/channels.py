@@ -75,6 +75,29 @@ async def whatsapp_incoming(request: Request, background: BackgroundTasks):
     return {"ok": True}   # Meta needs a fast 200; replies go out from the background task
 
 
+# ---------- Telegram bot ----------
+
+@router.post("/webhooks/telegram")
+async def telegram_incoming(request: Request, background: BackgroundTasks):
+    from ..services import messaging
+    if not config.TELEGRAM_BOT_TOKEN or not hmac.compare_digest(
+            request.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), messaging.telegram_secret()):
+        raise HTTPException(403, "bad secret")
+    m = (await request.json()).get("message") or {}
+    chat, text = m.get("chat", {}).get("id"), (m.get("text") or "").strip()
+    if not chat or m.get("chat", {}).get("type") != "private":
+        return {"ok": True}
+    if text.startswith("/start"):
+        text = "Hi"                                      # the button Telegram shows a new customer
+    elif not text:
+        text = "[customer sent a photo or file]"
+    who = m.get("from", {})
+    name = " ".join(x for x in (who.get("first_name"), who.get("last_name")) if x) or None
+    messaging.telegram("sendChatAction", chat_id=chat, action="typing")
+    background.add_task(customer_agent.handle_message, config.TELEGRAM_SELLER_ID, f"tg:{chat}", text, name)
+    return {"ok": True}
+
+
 class SimMessage(BaseModel):
     seller_id: str
     phone: str

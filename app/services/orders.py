@@ -45,6 +45,8 @@ def get_or_create_customer(conn, seller_id: str, phone: str, name: str | None = 
 
 
 def normalize_phone(phone: str) -> str:
+    if phone.startswith(("tg:", "walkin:")):    # Telegram chat / walk-in: not a phone number
+        return phone
     digits = "".join(ch for ch in phone if ch.isdigit())
     if len(digits) == 10:
         digits = "91" + digits

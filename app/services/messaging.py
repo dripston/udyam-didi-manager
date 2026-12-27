@@ -51,6 +51,29 @@ def _send_whatsapp(phone: str, text: str) -> str:
         return "failed"
 
 
+def telegram_secret() -> str:
+    """Secret Telegram echoes in a header on every webhook call, derived from the bot token."""
+    import hashlib
+    return hashlib.sha256(f"didi:{config.TELEGRAM_BOT_TOKEN}".encode()).hexdigest()[:48]
+
+
+def telegram(method: str, **payload) -> dict:
+    try:
+        r = httpx.post(f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}/{method}", json=payload, timeout=15)
+        return r.json()
+    except (httpx.HTTPError, ValueError) as e:
+        log.warning("Telegram %s error: %s", method, e)
+        return {"ok": False}
+
+
+def _send_telegram(chat: str, text: str) -> str:
+    r = telegram("sendMessage", chat_id=chat.removeprefix("tg:"), text=text[:4096])
+    if r.get("ok"):
+        return "sent"
+    log.warning("Telegram send failed: %s", r.get("description"))
+    return "failed"
+
+
 # Unicode blocks of Indian scripts -> Sarvam language codes
 _SCRIPTS = [((0x0900, 0x097F), "hi-IN"), ((0x0980, 0x09FF), "bn-IN"), ((0x0A00, 0x0A7F), "pa-IN"),
             ((0x0A80, 0x0AFF), "gu-IN"), ((0x0B00, 0x0B7F), "od-IN"), ((0x0B80, 0x0BFF), "ta-IN"),
@@ -102,6 +125,8 @@ def send(conn, seller_id: str, customer_id: int, text: str, kind: str = "chat") 
         text = translate(text, cust["language"])
     if not cust or cust["phone"].startswith("walkin:"):
         status = "no_phone"          # walk-in customer: she tells them herself
+    elif cust["phone"].startswith("tg:"):
+        status = _send_telegram(cust["phone"], text) if config.TELEGRAM_BOT_TOKEN else "simulated"
     elif whatsapp_enabled():
         status = _send_whatsapp(cust["phone"], text)
     else:

@@ -169,3 +169,25 @@ def test_whatsapp_webhook_checks_meta_signature(seeded, monkeypatch):
         assert c.post("/webhooks/whatsapp", content=body, headers={"X-Hub-Signature-256": "sha256=bad"}).status_code == 403
         assert c.post("/webhooks/whatsapp", content=body, headers={"X-Hub-Signature-256": sig}).status_code == 200
     assert got and got[0][1] == "+919000000001" and got[0][2] == "hi"
+
+
+def test_telegram_bot_chats_as_the_shop(seeded, monkeypatch):
+    from app import config
+    from app.services import customer_agent, messaging
+    from app.db import tx, row
+    sent, got = [], []
+    monkeypatch.setattr(config, "TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setattr(messaging, "telegram", lambda method, **p: sent.append((method, p)) or {"ok": True})
+    monkeypatch.setattr(customer_agent, "handle_message", lambda *a: got.append(a))
+    upd = {"message": {"chat": {"id": 9876543210, "type": "private"}, "from": {"first_name": "Asha"}, "text": "/start"}}
+    with TestClient(app) as c:
+        assert c.post("/webhooks/telegram", json=upd).status_code == 403
+        ok = c.post("/webhooks/telegram", json=upd, headers={"X-Telegram-Bot-Api-Secret-Token": messaging.telegram_secret()})
+        assert ok.status_code == 200
+    assert got == [(config.TELEGRAM_SELLER_ID, "tg:9876543210", "Hi", "Asha")]
+    with tx() as conn:                                   # the reply goes back through Telegram, id kept as is
+        from app.services import orders
+        cust = orders.get_or_create_customer(conn, config.TELEGRAM_SELLER_ID, "tg:9876543210", "Asha")
+        assert cust["phone"] == "tg:9876543210"
+        assert messaging.send(conn, config.TELEGRAM_SELLER_ID, cust["id"], "Namaste") == "sent"
+    assert sent[-1] == ("sendMessage", {"chat_id": "9876543210", "text": "Namaste"})
