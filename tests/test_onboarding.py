@@ -284,3 +284,12 @@ def test_demo_numbers_are_never_dialled(seeded, monkeypatch):
     with tx() as conn:
         r = sarvam_calls.place_call(conn, {"id": "lakshmi", "phone": "+919000000000", "name": "L", "language": "Hindi"}, "briefing")
     assert r["status"] == "skipped"
+
+
+def test_call_saves_a_spoken_upi_id(seeded, monkeypatch):
+    from app import config
+    with TestClient(app) as c:
+        r = c.post("/voice/update-profile", headers={"X-Didi-Key": config.DIDI_TOOL_KEY},
+                   json={"seller_id": "lakshmi", "field": "upi_id", "value": "rehaan at the rate ok axis"})
+        assert r.status_code == 200, r.text
+        assert c.get("/api/sellers/lakshmi/setup").json()["seller"]["upi_id"] == "rehaan@okaxis"

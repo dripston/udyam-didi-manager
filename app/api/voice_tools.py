@@ -275,6 +275,9 @@ def update_profile(body: Profile):
             if not (5 <= h <= 11):
                 raise BusinessRuleError("The morning call can be between 5 and 11 in the morning.")
             value = f"{h:02d}:{m:02d}"
+        if body.field == "upi_id":                       # "rehaan at the rate ok axis" -> rehaan@okaxis
+            from ..services.onboarding import spoken_upi
+            value = spoken_upi(value, True) or value.replace(" ", "").lower()
         if body.field == "upi_id" and "@" not in value:
             raise BusinessRuleError("A UPI id looks like name@bank. Please spell it again.")
         conn.execute(f"UPDATE sellers SET {body.field}=? WHERE id=?", (value, body.seller_id))
