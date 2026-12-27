@@ -475,8 +475,14 @@ def _setup_reply(sid: str, history: list[dict], speak: bool) -> dict:
         return {**r, "state": onboarding.checklist(conn, sid), "_lang": onboarding.LANG_CODES.get(seller["language"], "hi-IN")}
     out = guard(f)
     lang = out.pop("_lang")
+    parts = out.pop("parts", None) or [out.get("say") or ""]
     if speak and out.get("say"):
-        audio = speech.tts(out["say"], lang)
+        # "noted ..." and the next question are voiced in parallel; the fixed questions come from the
+        # cache after their first use. Sarvam's MP3 is raw frames, so the pieces simply join.
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(len(parts)) as ex:
+            pieces = list(ex.map(lambda t: speech.tts(t, lang), parts))
+        audio = b"".join(pieces) if all(pieces) else None
         out["audio"] = base64.b64encode(audio).decode() if audio else None
     return out
 

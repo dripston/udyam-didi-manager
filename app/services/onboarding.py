@@ -232,7 +232,8 @@ def turn(conn, seller: dict, history: list[dict]) -> dict:
         ask = QUESTIONS[nxt]
     # the question is translated on its own so it comes from the cache; only the "noted ..." part is new
     head = _say(" ".join(lines), seller) if lines else ""
-    return {"say": f"{head} {_say(ask, seller)}".strip(), "done": nxt is None, "saved": saved}
+    parts = [p for p in (head, _say(ask, seller)) if p]
+    return {"say": " ".join(parts), "parts": parts, "done": nxt is None, "saved": saved}
 
 
 def warm_translations() -> None:
