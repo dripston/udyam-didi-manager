@@ -57,9 +57,19 @@ function play(blob, mine) {
 }
 
 // onStart: first sound is playing; onEnd: finished or stopped. Returns 'sarvam' | 'browser' | 'cancelled'.
-export async function speak(text, lang, { onStart, onEnd } = {}) {
+// audio: base64 MP3 of the whole text that already came with the reply (no extra download).
+export async function speak(text, lang, { onStart, onEnd, audio } = {}) {
   stopVoice()
   const mine = turn
+  if (audio) {
+    try {
+      const blob = new Blob([Uint8Array.from(atob(audio), (c) => c.charCodeAt(0))], { type: 'audio/mpeg' })
+      onStart?.()
+      await play(blob, mine)
+      onEnd?.()
+      return mine === turn ? 'sarvam' : 'cancelled'
+    } catch { if (mine !== turn) { onEnd?.(); return 'cancelled' } }   // could not play: fetch it below
+  }
   const parts = pieces(text)
   const fetchPart = (i) => (i < parts.length ? api.tts(parts[i], lang).catch(() => null) : null)
   let how = 'sarvam'

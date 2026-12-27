@@ -37,9 +37,11 @@ def chat(messages: list[dict], tools: list[dict] | None = None, temperature: flo
 
 
 def run_with_tools(messages: list[dict], tools: list[dict],
-                   execute: Callable[[str, dict], dict], max_rounds: int = 6) -> tuple[str, list[dict]]:
+                   execute: Callable[[str, dict], dict], max_rounds: int = 6,
+                   after_tools: Callable[[list[dict]], str | None] | None = None) -> tuple[str, list[dict]]:
     """Call the model, run any tools it asks for, feed results back, until it answers in text.
-    Returns (final_text, tool_log)."""
+    after_tools(tool_log) may return the reply itself (e.g. "Saved. Next question") to skip the extra
+    model call that would only phrase it. Returns (final_text, tool_log)."""
     tool_log: list[dict] = []
     msgs = list(messages)
     nudged = False
@@ -68,6 +70,10 @@ def run_with_tools(messages: list[dict], tools: list[dict],
             tool_log.append({"tool": name, "args": args, "result": result})
             msgs.append({"role": "tool", "tool_call_id": c["id"],
                          "content": json.dumps(result, ensure_ascii=False)})
+        if after_tools:
+            done = after_tools(tool_log)
+            if done:
+                return done, tool_log
     return "Sorry, please give me a moment and send that again.", tool_log
 
 

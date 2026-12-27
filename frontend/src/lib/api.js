@@ -40,7 +40,18 @@ export const api = {
   findSeller: (phone) => req('GET', `/api/sellers/find?phone=${encodeURIComponent(phone)}`),
   setupState: (sid) => req('GET', `${S(sid)}/setup`),
   setupOpening: (sid) => req('GET', `${S(sid)}/setup/opening`),
-  setupTurn: (sid, history) => req('POST', `${S(sid)}/setup/turn`, { history }),
+  setupTurn: (sid, history) => req('POST', `${S(sid)}/setup/turn`, { history, speak: true }),
+  // her recording in; what Didi heard, her reply and her voice out: one round trip
+  setupTalk: async (sid, wav, history) => {
+    const fd = new FormData()
+    fd.append('audio', wav, 'speech.wav')
+    fd.append('history', JSON.stringify(history))
+    let r
+    try { r = await fetch(`${S(sid)}/setup/talk`, { method: 'POST', body: fd, signal: AbortSignal.timeout(75000) }) } catch { throw new Error('network') }
+    if (r.status === 400 || r.status === 429) throw new RuleError((await r.json().catch(() => ({}))).detail || 'Not allowed')
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    return r.json()
+  },
   setupVoice: async (sid, wav) => {
     const fd = new FormData()
     fd.append('audio', wav, 'speech.wav')

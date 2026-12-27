@@ -103,7 +103,7 @@ function Talk({ seller, setState, onReady }) {
     return () => clearInterval(h)
   }, [mode, seller.id, setState])
 
-  const didi = (say) => { setHistory((h) => [...h, { role: 'didi', text: say }]); speak(say, lang) }
+  const didi = (say, audio) => { setHistory((h) => [...h, { role: 'didi', text: say }]); speak(say, lang, { audio }) }
   const startHere = async () => {
     setMode('here'); setBusy(true)
     try { didi((await api.setupOpening(seller.id)).say) } catch { didi(t('ob.opening_fallback')) }
@@ -125,7 +125,7 @@ function Talk({ seller, setState, onReady }) {
     try {
       const r = await api.setupTurn(seller.id, h)
       setState(r.state)
-      didi(r.say)
+      didi(r.say, r.audio)
       if (r.done) setTimeout(onReady, 3500)            // let her hear Didi's goodbye first
     } catch (x) {
       didi(x.message === 'network' ? t('err.network') : (x.message || t('voice.failed')))
@@ -138,10 +138,19 @@ function Talk({ seller, setState, onReady }) {
       setRec(false); setBusy(true)
       try {
         const wav = await recorder.current.stop()
-        const r = await api.setupVoice(seller.id, wav)
-        setBusy(false)
-        if (r.text) send(r.text); else didi(t('voice.nothing'))
-      } catch { setBusy(false); didi(t('voice.failed')) }
+        const r = await api.setupTalk(seller.id, wav, history)     // hear + think + speak in one trip
+        if (!r.heard) didi(t('voice.nothing'))
+        else {
+          setHistory((h) => [...h, { role: 'seller', text: r.heard }])
+          setState(r.state)
+          didi(r.say, r.audio)
+          if (r.done) setTimeout(onReady, 3500)
+        }
+      } catch (x) {
+        didi(x.message === 'network' ? t('err.network') : (x.message || t('voice.failed')))
+        api.setupState(seller.id).then(setState).catch(() => {})
+      }
+      setBusy(false)
       return
     }
     stopVoice()

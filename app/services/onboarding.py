@@ -43,7 +43,7 @@ next question. Then ask if she has other pack sizes or other products; if she sa
 Didi will remind her later.
 
 Already saved so far: {saved}
-Do not ask again for anything already saved. Rules: only dry foods that last at least 7 days are supported \
+Do not ask again for anything already saved, but if she corrects or spells out something already saved (\"it's R E H double A N\"), save the corrected value again with the tool. Rules: only dry foods that last at least 7 days are supported \
 now; if she makes cooked or fresh food, say kindly it is coming later. If a tool says ok=false, explain the \
 reason simply and ask again. After saving, say what you saved in a few words, then ask the next thing. \
 When everything is saved, thank her, tell her that tomorrow morning Didi will call with her day's work, \
@@ -86,6 +86,8 @@ def opening(seller: dict) -> str:
 
 
 UPI_RE = re.compile(r"[A-Za-z0-9._-]{2,}@[A-Za-z][A-Za-z0-9]{1,}")
+MORE_Q = "Any other pack sizes or products? If not, tell me your UPI id, like name@bank."
+FSSAI_Q = "Last question: do you have an FSSAI number? If not, that is fine."
 NEXT_Q = {"products": "What do you make and sell? Tell me the pack size and price.",
           "upi_id": "What is your UPI id, for customers to pay you?",
           "delivery_note": "Do customers pick up from your home, or do you deliver?",
@@ -102,8 +104,27 @@ def turn(conn, seller: dict, history: list[dict]) -> dict:
     for h in history[-16:]:
         msgs.append({"role": "assistant" if h["role"] == "didi" else "user", "content": h["text"][:800]})
     execute = _executor(seller["id"], allowed={"add_product", "update_profile"})
+
+    def saved_reply(tool_log):
+        """Everything saved fine: say so and ask the next thing, without another model call."""
+        if not tool_log or not all(t["result"].get("ok") for t in tool_log):
+            return None                                  # a refusal needs the model to explain it
+        said = " ".join(t["result"].get("say") or "" for t in tool_log).strip()
+        steps = checklist(conn, seller["id"])["steps"]
+        missing = [x for x in steps if not x["done"] and not x.get("optional")]
+        if tool_log[-1]["tool"] == "add_product":
+            nxt = MORE_Q if any(x["key"] == "upi_id" for x in missing) else "Any other pack sizes or products?"
+        elif missing:
+            nxt = NEXT_Q.get(missing[0]["key"], "What next?")
+        elif not any(x["key"] == "fssai_number" and x["done"] for x in steps) and tool_log[-1]["args"].get("field") != "fssai_number":
+            nxt = FSSAI_Q
+        else:
+            return None                                  # all done: let the model say goodbye + [DONE]
+        out = f"{said} {nxt}"
+        return speech.translate(out, LANG_CODES.get(seller["language"], "hi-IN")) if seller["language"] != "English" else out
+
     try:
-        reply, log_ = llm.run_with_tools(msgs, TOOLS, execute)
+        reply, log_ = llm.run_with_tools(msgs, TOOLS, execute, after_tools=saved_reply)
     except llm.LLMError as e:
         log.error("setup turn failed: %s", e)
         reply, log_ = "", e.tool_log

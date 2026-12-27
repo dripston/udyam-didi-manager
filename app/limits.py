@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from . import config
 
 PER_MIN = int(config.env("DIDI_AI_PER_MIN", "30") or 0)
-COSTLY = ("/sim/", "/command", "/voice", "/setup/turn", "/setup/opening", "/api/tts", "/api/translate", "/listing")
+COSTLY = ("/sim/", "/command", "/voice", "/setup/turn", "/setup/talk", "/setup/opening", "/api/tts", "/api/translate", "/listing")
 _hits: dict[tuple, deque] = defaultdict(deque)
 
 

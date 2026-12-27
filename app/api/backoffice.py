@@ -5,7 +5,7 @@ Open /docs for the interactive list.
 """
 from datetime import timedelta
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from ..db import now_iso, rows, today, tx
@@ -462,15 +462,48 @@ def setup_opening(sid: str):
 
 class SetupTurn(BaseModel):
     history: list[dict]
+    speak: bool = False        # also return Didi's voice for the reply
+
+
+def _setup_reply(sid: str, history: list[dict], speak: bool) -> dict:
+    """One setup turn, plus Didi's voice for the reply in the same response (saves a round trip)."""
+    import base64
+    from ..services import onboarding
+    def f(conn):
+        seller = orders.seller(conn, sid)
+        r = onboarding.turn(conn, seller, history)
+        return {**r, "state": onboarding.checklist(conn, sid), "_lang": onboarding.LANG_CODES.get(seller["language"], "hi-IN")}
+    out = guard(f)
+    lang = out.pop("_lang")
+    if speak and out.get("say"):
+        audio = speech.tts(out["say"], lang)
+        out["audio"] = base64.b64encode(audio).decode() if audio else None
+    return out
 
 
 @router.post("/sellers/{sid}/setup/turn")
 def setup_turn(sid: str, body: SetupTurn):
-    from ..services import onboarding
-    def f(conn):
-        r = onboarding.turn(conn, orders.seller(conn, sid), body.history)
-        return {**r, "state": onboarding.checklist(conn, sid)}
-    return guard(f)
+    return _setup_reply(sid, body.history, body.speak)
+
+
+@router.post("/sellers/{sid}/setup/talk")
+async def setup_talk(sid: str, audio: UploadFile = File(...), history: str = Form("[]")):
+    """Her voice in, Didi's words and voice out, in one request: hear -> think -> speak."""
+    import json
+    from fastapi.concurrency import run_in_threadpool
+    from ..services import assistant, llm
+    data = await audio.read()
+    if len(data) > 5_000_000:
+        raise HTTPException(400, "Recording too long.")
+    try:
+        heard = await run_in_threadpool(assistant.transcribe, data, audio.filename or "speech.wav")
+    except llm.LLMError as e:
+        raise HTTPException(503, str(e))
+    if not heard.get("text"):
+        return {"heard": "", "say": "", "audio": None}
+    hist = [*json.loads(history or "[]"), {"role": "seller", "text": heard["text"]}]
+    r = await run_in_threadpool(_setup_reply, sid, hist, True)
+    return {"heard": heard["text"], **r}
 
 
 @router.post("/sellers/{sid}/setup/voice")

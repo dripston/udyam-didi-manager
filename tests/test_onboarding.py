@@ -21,7 +21,7 @@ def test_signup_makes_an_id_and_refuses_duplicates(seeded):
 def test_setup_turn_saves_through_the_real_tools(seeded, monkeypatch):
     from app.services import llm
 
-    def fake(msgs, tools, execute):
+    def fake(msgs, tools, execute, after_tools=None):
         assert "Tamil" in msgs[0]["content"]             # she is spoken to in her language
         log = [{"tool": "add_product", "args": {}, "result": execute("add_product", {
                    "product": "Lime Pickle", "pack": "250g", "pack_qty": 0.25, "price": 90, "shelf_life_days": 120})},
@@ -70,3 +70,36 @@ def test_setup_turn_never_claims_saved_and_keeps_upi(seeded, monkeypatch):
         assert not r["say"].startswith("Saved") and "make" in r["say"]
         r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": [{"role": "seller", "text": "my upi is gita.p@okaxis"}]}).json()
         assert r["state"]["seller"]["upi_id"] == "gita.p@okaxis" and r["say"].startswith("Saved")
+
+
+def test_saved_turn_needs_only_one_model_call(seeded, monkeypatch):
+    """After a successful save, Didi's next line is written in code: the model is called once, not twice."""
+    from app.services import llm
+    calls = []
+
+    def chat(msgs, tools=None, **k):
+        calls.append(1)
+        return {"content": "", "tool_calls": [{"id": "t1", "function": {"name": "update_profile",
+                "arguments": '{"field": "upi_id", "value": "gita@okaxis"}'}}]}
+    monkeypatch.setattr(llm, "chat", chat)
+    with TestClient(app) as c:
+        sid = c.post("/api/sellers", json={"name": "Gita", "phone": "9811100001", "village": "Pali", "language": "English"}).json()["seller"]["id"]
+        r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": [{"role": "seller", "text": "gita@okaxis"}]}).json()
+        assert len(calls) == 1
+        assert r["say"].startswith("Saved the UPI id: gita@okaxis.") and "make" in r["say"]   # next missing step: products
+
+
+def test_voice_turn_in_one_request(seeded, monkeypatch):
+    """/setup/talk: her recording in -> what Didi heard, her reply and her voice out, in one response."""
+    from app.services import assistant, llm, speech
+    monkeypatch.setattr(assistant, "transcribe", lambda data, name: {"text": "my upi is gita@okaxis", "language": "en-IN"})
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": "", "tool_calls": [{"id": "t1", "function": {
+        "name": "update_profile", "arguments": '{"field": "upi_id", "value": "gita@okaxis"}'}}]})
+    monkeypatch.setattr(speech, "tts", lambda text, lang: b"ID3fake")
+    with TestClient(app) as c:
+        sid = c.post("/api/sellers", json={"name": "Gita", "phone": "9811100002", "village": "Pali", "language": "English"}).json()["seller"]["id"]
+        r = c.post(f"/api/sellers/{sid}/setup/talk", files={"audio": ("a.wav", b"RIFF0000", "audio/wav")},
+                   data={"history": '[{"role": "didi", "text": "What is your UPI id?"}]'}).json()
+        assert r["heard"] == "my upi is gita@okaxis"
+        assert r["state"]["seller"]["upi_id"] == "gita@okaxis"
+        assert r["audio"]                                  # base64 of Didi's voice
