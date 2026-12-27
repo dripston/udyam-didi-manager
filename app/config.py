@@ -22,7 +22,9 @@ LLM_FAST_MODEL = env("DIDI_LLM_FAST_MODEL", "sarvam-105b-conversations")
 DIDI_TOOL_KEY = env("DIDI_TOOL_KEY", "change-me-didi-key")
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL")
 DB_PATH = Path(env("DIDI_DB_PATH", str(ROOT / "data" / "didi.db")))
-DATABASE_URL = env("DATABASE_URL")            # Render Postgres: holds a copy of the SQLite file (app/backup.py)
+DATABASE_URL = env("DATABASE_URL")
+MAKE_DAYS = int(env("DIDI_MAKE_DAYS", "2"))                      # made-to-order: ready in this many days
+PRODUCTION_CALL_DELAY = int(env("DIDI_PRODUCTION_CALL_DELAY", "40"))  # seconds to gather orders before calling her            # Render Postgres: holds a copy of the SQLite file (app/backup.py)
 
 # Sarvam Voice Agents platform (outbound calls + inbound caller lookup)
 SARVAM_WORKSPACE_API_KEY = env("SARVAM_WORKSPACE_API_KEY")

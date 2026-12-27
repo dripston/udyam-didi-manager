@@ -14,6 +14,7 @@ import math
 from datetime import date, timedelta
 from urllib.parse import quote
 
+from .. import config
 from ..db import log_event, now, now_iso, row, rows, today
 from . import BusinessRuleError, NeedsSellerApproval, inventory, messaging
 
@@ -136,16 +137,23 @@ def create_order(conn, seller_id: str, customer_id: int, items: list[dict],
             f"An order of {total_packs} packs is large, so {s['name']} confirms it herself. "
             "The customer hears back after she decides.", cur.lastrowid)
 
-    # Stock check for the whole order before touching anything.
+    # Stock check for the whole order before touching anything. Beyond her stock it is made to order:
+    # accepted, ready a little later, and Didi calls her with what to cook (services/production.py).
     need: dict[int, float] = {}
     for sk, packs, _ in lines:
         need[sk["product_id"]] = need.get(sk["product_id"], 0) + packs * sk["qty"]
+    made_to_order = False
     for pid, qty in need.items():
-        if inventory.available_qty(conn, pid) + 1e-9 < qty:
-            sk = next(l[0] for l in lines if l[0]["product_id"] == pid)
-            have = inventory.packs_available(conn, sk)
-            raise BusinessRuleError(
-                f"Only {have} pack(s) of {sk['product_name']} {sk['label']} in stock right now.")
+        gap = qty - inventory.available_qty(conn, pid)
+        if gap > 1e-9:
+            p = row(conn.execute("SELECT name, unit, max_batch_qty FROM products WHERE id=?", (pid,)))
+            if gap > p["max_batch_qty"] * 3 or replacement_of:
+                sk = next(l[0] for l in lines if l[0]["product_id"] == pid)
+                have = inventory.packs_available(conn, sk)
+                raise BusinessRuleError(
+                    f"Only {have} pack(s) of {sk['product_name']} {sk['label']} in stock, and that is more "
+                    f"than {s['name']} can make at once. Please order fewer packs.")
+            made_to_order = True
 
     total = sum(p * u for _, p, u in lines)
     if delivery_mode == "delivery" and not replacement_of:
@@ -158,7 +166,7 @@ def create_order(conn, seller_id: str, customer_id: int, items: list[dict],
         if dup:
             raise BusinessRuleError(f"This customer already placed the same order a few minutes ago "
                                     f"(order {dup['id']}). Not placing it twice.")
-    due = today() + timedelta(days=1)
+    due = today() + timedelta(days=config.MAKE_DAYS if made_to_order else 1)
     ts = now_iso()
     cur = conn.execute(
         "INSERT INTO orders (seller_id, customer_id, status, channel, delivery_mode, due_date, total,"
@@ -171,7 +179,10 @@ def create_order(conn, seller_id: str, customer_id: int, items: list[dict],
         ic = conn.execute(
             "INSERT INTO order_items (order_id, sku_id, packs, unit_price, line_total) VALUES (?,?,?,?,?)",
             (order_id, sk["id"], packs, unit, packs * unit))
-        inventory.allocate(conn, ic.lastrowid, sk["product_id"], packs * sk["qty"])
+        want = round(packs * sk["qty"], 3)
+        got = sum(t["qty"] for t in inventory.allocate(conn, ic.lastrowid, sk["product_id"], want, allow_short=True))
+        if want - got > 1e-9:
+            conn.execute("UPDATE order_items SET to_make_qty=? WHERE id=?", (round(want - got, 3), ic.lastrowid))
 
     cust = row(conn.execute("SELECT name, phone FROM customers WHERE id=?", (customer_id,)))
     summary = ", ".join(f"{p} x {sk['product_name']} {sk['label']}" for sk, p, _ in lines)
@@ -179,8 +190,13 @@ def create_order(conn, seller_id: str, customer_id: int, items: list[dict],
         summary += f" + delivery Rs {s['delivery_fee']:g}"
     log_event(conn, seller_id, "promise",
               f"Order {order_id} for {cust['name'] or cust['phone']}: {summary}, Rs {total:g}, "
-              f"promised ready by {due:%d %b} ({delivery_mode}).")
+              f"promised ready by {due:%d %b} ({delivery_mode})."
+              + (" Part of it has to be made first." if made_to_order else ""))
+    if made_to_order and channel != "manual":
+        from . import production
+        production.schedule(seller_id)
     return {"order_id": order_id, "total": total, "due_date": due.isoformat(), "summary": summary,
+            "made_to_order": made_to_order,
             "upi_link": None if replacement_of else upi_link(s, total, order_id)}
 
 

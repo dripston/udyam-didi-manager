@@ -7,6 +7,7 @@ or an order that the code refuses.
 import json
 import logging
 
+from .. import config
 from ..db import now_iso, row, rows, tx
 from . import BusinessRuleError, NeedsSellerApproval, inventory, llm, messaging, orders, safety
 
@@ -15,7 +16,7 @@ log = logging.getLogger("didi.customer")
 TOOLS = [
     {"type": "function", "function": {
         "name": "show_catalogue",
-        "description": "List products, pack sizes, prices, ingredients, allergens and how many packs are in stock now.",
+        "description": "List products, pack sizes, prices, ingredients, allergens and how many packs are ready now. More than that can still be ordered: she makes it fresh, ready in a couple of days.",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "quote",
@@ -193,6 +194,7 @@ def _prepare(conn, s: dict, customer_id: int, a: dict, turn_msg_id: int) -> dict
     if mode == "delivery" and not a.get("address"):
         return {"error": "Ask for the delivery address first."}
     items, lines, total, packs_total = [], [], 0.0, 0
+    made_to_order = False
     for it in a.get("items", []):
         sk = inventory.find_sku(conn, s["id"], it["product"], it.get("pack"))
         packs = int(it["packs"])
@@ -200,8 +202,8 @@ def _prepare(conn, s: dict, customer_id: int, a: dict, turn_msg_id: int) -> dict
         if not q["accepted"]:
             raise BusinessRuleError(f"Price not allowed for {sk['product_name']} {sk['label']}: {q['note']}.")
         have = inventory.packs_available(conn, sk)
-        if have < packs:
-            raise BusinessRuleError(f"Only {have} pack(s) of {sk['product_name']} {sk['label']} in stock.")
+        if have < packs:                      # made to order: fine, just ready a little later
+            made_to_order = True
         items.append({"sku_id": sk["id"], "packs": packs, "unit_price": q["unit_price"]})
         lines.append(f"{packs} x {sk['product_name']} {sk['label']} @ Rs {q['unit_price']:g}")
         total += q["total"]
@@ -222,6 +224,9 @@ def _prepare(conn, s: dict, customer_id: int, a: dict, turn_msg_id: int) -> dict
            "next": "Show this summary and ask the customer to confirm. Do not confirm in this turn."}
     if packs_total > s["bulk_order_limit_packs"]:
         out["note"] = f"This is a large order; {s['name']} will have to approve it after confirmation."
+    if made_to_order:
+        out["made_to_order"] = (f"Part of this is more than {s['name']} has ready, so she makes it fresh: "
+                                f"ready in about {config.MAKE_DAYS} days. Tell the customer this with the summary.")
     return out
 
 

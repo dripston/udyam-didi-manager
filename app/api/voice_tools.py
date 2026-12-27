@@ -96,8 +96,16 @@ def record_batch(body: RecordBatch):
             raise BusinessRuleError("How much did she make? Say the quantity.")
         made = today() - timedelta(days=int(_num(body.made_days_ago) or 0))
         b = inventory.add_batch(conn, body.seller_id, body.product, float(qty), made)
-        return (f"Recorded batch {b['code']}: {b['qty']:g} {b['unit']} of {b['product']}, "
-                f"best before {b['best_before']}. It is now on sale.")
+        msg = (f"Recorded batch {b['code']}: {b['qty']:g} {b['unit']} of {b['product']}, "
+               f"best before {b['best_before']}. It is now on sale.")
+        if b["filled_orders"]:
+            msg += (" It first went to the orders that were waiting for it: order"
+                    f"{'s' if len(b['filled_orders']) > 1 else ''} {', '.join(map(str, b['filled_orders']))} "
+                    "now have everything and can be packed.")
+        left = [t for t in inventory.to_make(conn, body.seller_id) if t["product"] == b["product"]]
+        if left:
+            msg += f" Still to make for orders: {left[0]['qty']:g} {left[0]['unit']} more."
+        return msg
     return run(f)
 
 

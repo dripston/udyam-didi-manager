@@ -79,7 +79,7 @@ export function Briefing() {
     })
   }
   const call = () => run(async () => {
-    const r = await api.callNow(sid)
+    const r = await api.callNow(sid, 'inbound')     // she talks first: report a batch, ask anything
     return { result: r.status === 'failed' ? t('aaj.call_failed') : t('aaj.calling') }
   })
   return (

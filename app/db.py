@@ -229,6 +229,7 @@ def tx():
 
 MIGRATIONS = [
     "ALTER TABLE customers ADD COLUMN face TEXT",     # portrait the seller picked for this customer
+    "ALTER TABLE order_items ADD COLUMN to_make_qty REAL NOT NULL DEFAULT 0",  # ordered beyond stock: still to cook
 ]
 
 

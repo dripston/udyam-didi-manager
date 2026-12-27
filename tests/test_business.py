@@ -46,14 +46,43 @@ def test_order_rejects_price_below_minimum(seeded):
 
 # ---------- stock limits ----------
 
-def test_order_cannot_exceed_stock(seeded):
+def test_order_beyond_stock_is_made_to_order_within_reason(seeded):
     with tx() as conn:
         c = cust(conn, seeded)
         sk = inventory.sku(conn, sku_id(conn, "Garam Masala", "100g"))
         have = inventory.packs_available(conn, sk)
-        with pytest.raises(BusinessRuleError, match="in stock"):
-            orders.create_order(conn, seeded, c["id"], [{"sku_id": sk["id"], "packs": have + 1}],
-                                skip_approval=True)
+        o = orders.create_order(conn, seeded, c["id"], [{"sku_id": sk["id"], "packs": have + 1}], skip_approval=True)
+        assert o["made_to_order"] and o["due_date"] == (today() + timedelta(days=2)).isoformat()
+        cook = inventory.to_make(conn, seeded)
+        assert [(t["product"], t["qty"]) for t in cook] == [("Garam Masala", 0.1)]
+        with pytest.raises(BusinessRuleError, match="in stock"):     # far more than she can ever make at once
+            orders.create_order(conn, seeded, cust(conn, seeded, "Ravi")["id"],
+                                [{"sku_id": sk["id"], "packs": 1000}], skip_approval=True)
+
+
+def test_demo_flow_batch_order_cook_call(seeded, monkeypatch):
+    """She reports a batch; a customer orders more than that; Didi works out what to cook and calls her;
+    her next batch fills the waiting order."""
+    from app.services import production, sarvam_calls
+    placed = []
+    monkeypatch.setattr(sarvam_calls, "place_call", lambda conn, s, kind, reason="": placed.append((kind, reason)) or {"status": "queued"})
+    with tx() as conn:
+        mango = inventory.find_product(conn, seeded, "Mango Pickle")
+        inventory.correct_stock(conn, seeded, "Mango Pickle", 0)
+        inventory.add_batch(conn, seeded, "Mango Pickle", 2)                  # "I made 2 kg mango pickle"
+        sk = inventory.sku(conn, sku_id(conn, "Mango Pickle", "250g"))
+        o = orders.create_order(conn, seeded, cust(conn, seeded)["id"],     # 3 kg wanted, 2 kg made
+                                [{"sku_id": sk["id"], "packs": 12}], channel="telegram", skip_approval=True)
+        assert o["made_to_order"]
+        assert [(t["product"], t["qty"]) for t in inventory.to_make(conn, seeded)] == [("Mango Pickle", 1.0)]
+        assert "To make for orders already taken: 1 kg of Mango Pickle" in str(briefing.compose(conn, seeded)["say"])
+    production.call_if_needed(seeded)
+    assert placed and placed[0][0] == "production" and "1 kg Mango Pickle" in placed[0][1]
+    with tx() as conn:
+        b = inventory.add_batch(conn, seeded, "Mango Pickle", 1.5)          # she cooks it
+        assert b["filled_orders"] == [o["order_id"]]
+        assert inventory.to_make(conn, seeded) == []
+        assert abs(inventory.available_qty(conn, mango["id"]) - 0.5) < 1e-9
 
 
 def test_fifo_takes_oldest_batch_first(seeded):

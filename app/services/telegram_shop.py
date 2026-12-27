@@ -87,7 +87,7 @@ def _menu(conn, s: dict) -> tuple[str, dict | None]:
     if orders.is_paused(s):
         return (f"Namaste! 🙏 {escape(s['name'])} is not taking new orders until "
                 f"{date.fromisoformat(s['paused_until']):%d %b}.", _kb([_btn("📦 My orders", "my")]))
-    items = [c for c in inventory.catalogue(conn, s["id"]) if c["packs_available"] > 0]
+    items = inventory.catalogue(conn, s["id"])
     if not items:
         return (f"Namaste! 🙏 This is <b>{escape(s['name'])}</b>'s shop. Everything is sold out right now. "
                 "Please check again tomorrow."), \
@@ -95,7 +95,8 @@ def _menu(conn, s: dict) -> tuple[str, dict | None]:
     where = f" from {escape(s['village'])}" if s.get("village") else ""
     return (f"Namaste! 🙏 Welcome to <b>{escape(s['name'])}</b>'s homemade foods{where}.\n"
             "Tap what you'd like to order:",
-            _kb(*[[_btn(f"{c['product']} {c['pack']} · ₹{c['price']:g}", f"p:{c['sku_id']}")] for c in items[:20]],
+            _kb(*[[_btn(f"{c['product']} {c['pack']} · ₹{c['price']:g}" + ("" if c["packs_available"] else " · made fresh"),
+                         f"p:{c['sku_id']}")] for c in items[:20]],
                 [_btn("📦 My orders", "my"), _btn("🏪 Other shops", "shops")]))
 
 
@@ -109,12 +110,12 @@ def _sku(conn, s: dict, sku_id: int) -> dict:
 def _product(conn, s: dict, sku_id: int) -> tuple[str, dict]:
     sk = _sku(conn, s, sku_id)
     have = inventory.packs_available(conn, sk)
-    if have <= 0:
-        raise BusinessRuleError(f"{sk['product_name']} {sk['label']} just sold out.")
-    top = min(have, 6, s["bulk_order_limit_packs"] or 6)
+    top = min(6, s["bulk_order_limit_packs"] or 6)
     nums = [_btn(str(n), f"q:{sku_id}:{n}") for n in range(1, top + 1)]
+    ready = (f"{have} ready now; more is made fresh in {config.MAKE_DAYS} days." if have
+             else f"Made fresh for you: ready in {config.MAKE_DAYS} days.")
     return (f"<b>{escape(sk['product_name'])} {escape(sk['label'])}</b> · ₹{sk['price']:g} each\n"
-            f"{have} in stock. How many packs?",
+            f"{ready} How many packs?",
             _kb(nums[:3], nums[3:], [_btn("⬅ Back", "back")]))
 
 
@@ -191,7 +192,8 @@ def _confirm(conn, s: dict, cid: int, sku_id: int, n: int, mode: str = "pickup")
         return f"🙏 {escape(str(e))}", None
     _store(conn, cid, "in", f"Ordered {n} × pack {sku_id} on Telegram")
     text = (f"✅ <b>Order #{o['order_id']} placed!</b>\n{escape(o['summary'])} · ₹{o['total']:g}\n"
-            f"Ready by {date.fromisoformat(o['due_date']):%d %b}.\n" +
+            f"Ready by {date.fromisoformat(o['due_date']):%d %b}"
+            + (f" ({escape(s['name'])} makes it fresh for you).\n" if o.get("made_to_order") else ".\n") +
             (f"🛵 Delivery to: {escape(addr)}" if addr else f"🏠 {escape(s.get('delivery_note') or 'Pickup from her home')}"))
     if s.get("upi_id"):
         text += (f"\n\n💳 Pay ₹{o['total']:g} by UPI to:\n<code>{escape(s['upi_id'])}</code>\n"

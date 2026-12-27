@@ -103,8 +103,44 @@ def add_batch(conn, seller_id: str, product_name: str, qty: float,
         (p["id"], code, made_on.isoformat(), best_before.isoformat(), qty, qty))
     log_event(conn, seller_id, "batch", f"New batch {code}: {qty:g} {p['unit']} of {p['name']}, "
                                         f"best before {best_before:%d %b}.")
+    filled = fill_waiting(conn, p["id"])
     return {"id": cur.lastrowid, "code": code, "product": p["name"], "qty": qty,
-            "unit": p["unit"], "best_before": best_before.isoformat()}
+            "unit": p["unit"], "best_before": best_before.isoformat(), "filled_orders": filled}
+
+
+def fill_waiting(conn, product_id: int) -> list[int]:
+    """A fresh batch goes first to orders that were waiting for it, oldest order first.
+    Returns the orders that now have everything they need."""
+    waiting = rows(conn.execute(
+        "SELECT i.id, i.order_id, i.to_make_qty FROM order_items i JOIN orders o ON o.id=i.order_id "
+        "JOIN skus s ON s.id=i.sku_id WHERE s.product_id=? AND i.to_make_qty>0 "
+        "AND o.status NOT IN ('cancelled','delivered') ORDER BY o.created_at, i.id", (product_id,)))
+    touched = []
+    for w in waiting:
+        have = available_qty(conn, product_id)
+        if have <= 1e-9:
+            break
+        take = round(min(have, w["to_make_qty"]), 3)
+        allocate(conn, w["id"], product_id, take)
+        conn.execute("UPDATE order_items SET to_make_qty=ROUND(to_make_qty-?,3) WHERE id=?", (take, w["id"]))
+        touched.append(w["order_id"])
+    return sorted({oid for oid in touched if not conn.execute(
+        "SELECT 1 FROM order_items WHERE order_id=? AND to_make_qty>0", (oid,)).fetchone()})
+
+
+def to_make(conn, seller_id: str) -> list[dict]:
+    """What she must cook for orders already taken beyond her stock, earliest promise first."""
+    out = rows(conn.execute(
+        "SELECT p.id AS product_id, p.name AS product, p.unit, ROUND(SUM(i.to_make_qty),3) AS qty, "
+        "MIN(o.due_date) AS due, GROUP_CONCAT(DISTINCT o.id) AS order_ids, "
+        "GROUP_CONCAT(DISTINCT COALESCE(c.name, 'a customer')) AS customers "
+        "FROM order_items i JOIN orders o ON o.id=i.order_id JOIN skus s ON s.id=i.sku_id "
+        "JOIN products p ON p.id=s.product_id JOIN customers c ON c.id=o.customer_id "
+        "WHERE o.seller_id=? AND i.to_make_qty>0 AND o.status NOT IN ('cancelled','delivered') "
+        "GROUP BY p.id ORDER BY due, p.name", (seller_id,)))
+    for t in out:
+        t["shopping"] = shopping_list(conn, t["product_id"], t["qty"])
+    return out
 
 
 def sellable_batches(conn, product_id: int, on: date | None = None) -> list[dict]:
@@ -124,10 +160,11 @@ def packs_available(conn, sku_row: dict) -> int:
     return int(math.floor(available_qty(conn, sku_row["product_id"]) / sku_row["qty"] + 1e-9))
 
 
-def allocate(conn, order_item_id: int, product_id: int, qty: float) -> list[dict]:
-    """Take `qty` units from batches, earliest expiry first. Raises if stock is short."""
+def allocate(conn, order_item_id: int, product_id: int, qty: float, allow_short: bool = False) -> list[dict]:
+    """Take `qty` units from batches, earliest expiry first. Raises if stock is short,
+    unless allow_short (made-to-order): then it takes what there is and the rest is cooked later."""
     batches = sellable_batches(conn, product_id)
-    if sum(b["qty_left"] for b in batches) + 1e-9 < qty:
+    if not allow_short and sum(b["qty_left"] for b in batches) + 1e-9 < qty:
         raise BusinessRuleError("Not enough stock for that order.")
     taken, need = [], qty
     for b in batches:

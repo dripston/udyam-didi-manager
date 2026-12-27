@@ -43,6 +43,13 @@ def compose(conn, seller_id: str, mark_read: bool = True) -> dict:
         say.append(f"Urgent first: issue {i['id']}, a customer complained of health trouble: "
                    f"{i['description']}. That batch is on hold. She must decide: release the batch "
                    "or withdraw it, and refund or resend.")
+    cook = inventory.to_make(conn, seller_id)
+    for c in cook:
+        n = len(c["order_ids"].split(","))
+        shop = ", ".join(f"{x['qty']:g} {x['unit']} {x['material']}" for x in c["shopping"])
+        say.append(f"To make for orders already taken: {c['qty']:g} {c['unit']} of {c['product']}, "
+                   f"for {n} order{'s' if n > 1 else ''} ({c['customers']}), promised by {_d(c['due'])}."
+                   + (f" Buy: {shop}." if shop else ""))
     if pack:
         due_today = [o for o in pack if o["due_date"] <= t.isoformat()]
         say.append(f"{len(pack)} order{'s' if len(pack) > 1 else ''} to pack"
@@ -102,19 +109,22 @@ def compose(conn, seller_id: str, mark_read: bool = True) -> dict:
     if not s["fssai_number"]:
         say.append("Reminder: her food licence number (F S S A I) is not added yet. It is needed to sell legally.")
 
-    short = _short(urgent, pack, t, plans, claimed, issues, s)
+    short = _short(urgent, pack, t, plans, claimed, issues, s, cook)
     return {"seller": s["name"], "date": t.isoformat(), "say": " ".join(say), "short": short,
             "to_pack": pack, "stock": plans, "expiring": expiring, "earnings_yesterday": yesterday,
             "earnings_week": week, "pending_payments": dues, "issues": issues,
             "promises_read_back": len(promises)}
 
 
-def _short(urgent, pack, t, plans, claimed, issues, s) -> str:
+def _short(urgent, pack, t, plans, claimed, issues, s, cook=()) -> str:
     """At most three sentences, most urgent first: what the app says before 'read more'."""
     top: list[str] = []
     if urgent:
         top.append(f"Urgent: a customer reported health trouble ({urgent[0]['description'].rstrip('.')}). "
                    "Please decide on it first.")
+    if cook:
+        c = cook[0]
+        top.append(f"Make {c['qty']:g} {c['unit']} {c['product']} for orders already taken, by {_d(c['due'])}.")
     if pack:
         due = sum(1 for o in pack if o["due_date"] <= t.isoformat())
         top.append(f"{len(pack)} order{'s' if len(pack) > 1 else ''} to pack"
