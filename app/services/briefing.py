@@ -13,6 +13,13 @@ def _d(iso: str) -> str:
     return date.fromisoformat(iso[:10]).strftime("%d %B").lstrip("0")
 
 
+def amount(q: float, unit: str) -> str:
+    """Spoken amounts: under a kilo or litre in grams or ml ("250 grams", not "0.25 kg")."""
+    if unit in ("kg", "litre", "l") and 0 < q < 1:
+        return f"{round(q * 1000):g} {'grams' if unit == 'kg' else 'ml'}"
+    return f"{q:g} {unit}"
+
+
 def _rupees(x: float) -> str:
     return f"{x:,.0f} rupees"
 
@@ -47,7 +54,7 @@ def compose(conn, seller_id: str, mark_read: bool = True) -> dict:
     for c in cook:
         n = len(c["order_ids"].split(","))
         shop = ", ".join(f"{x['qty']:g} {x['unit']} {x['material']}" for x in c["shopping"])
-        say.append(f"To make for orders already taken: {c['qty']:g} {c['unit']} of {c['product']}, "
+        say.append(f"To make for orders already taken: {amount(c['qty'], c['unit'])} of {c['product']}, "
                    f"for {n} order{'s' if n > 1 else ''} ({c['customers']}), promised by {_d(c['due'])}."
                    + (f" Buy: {shop}." if shop else ""))
     if pack:

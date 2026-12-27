@@ -51,11 +51,11 @@ def call_if_needed(seller_id: str) -> dict | None:
 
 def note(need: list[dict]) -> str:
     """What Didi says on the call, ready before it starts (no lookup while she waits)."""
-    from .briefing import _d
+    from .briefing import _d, amount
     parts = []
     for n in need:
         k = len(n["order_ids"].split(","))
-        shop = ", ".join(f"{x['qty']:g} {x['unit']} {x['material']}" for x in n["shopping"])
-        parts.append(f"Make {n['qty']:g} {n['unit']} of {n['product']} for {k} order{'s' if k > 1 else ''} "
+        shop = ", ".join(f"{amount(x['qty'], x['unit'])} {x['material']}" for x in n["shopping"])
+        parts.append(f"Make {amount(n['qty'], n['unit'])} of {n['product']} for {k} order{'s' if k > 1 else ''} "
                      f"({n['customers']}), promised by {_d(n['due'])}." + (f" To buy: {shop}." if shop else ""))
     return " ".join(parts)
