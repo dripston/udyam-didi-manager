@@ -100,7 +100,7 @@ def compose(conn, seller_id: str, mark_read: bool = True) -> dict:
     if orders.is_paused(s):
         say.append(f"New orders are paused until {_d(s['paused_until'])}.")
     if not s["fssai_number"]:
-        say.append("Reminder: her FSSAI registration number is not added yet. It is needed to sell legally.")
+        say.append("Reminder: her food licence number (F S S A I) is not added yet. It is needed to sell legally.")
 
     short = _short(urgent, pack, t, plans, claimed, issues, s)
     return {"seller": s["name"], "date": t.isoformat(), "say": " ".join(say), "short": short,

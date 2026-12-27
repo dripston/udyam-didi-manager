@@ -299,7 +299,7 @@ def update_profile(body: Profile):
                                     "like name at the rate bank; if it still fails, tell her she can type it in the app.")
         conn.execute(f"UPDATE sellers SET {body.field}=? WHERE id=?", (value, body.seller_id))
         log_event(conn, body.seller_id, "profile", f"{body.field} set to {value}.")
-        return f"Saved the {body.field.replace('_', ' ').replace('upi id', 'UPI id').replace('fssai number', 'FSSAI number')}: {value}."
+        return f"Saved the {body.field.replace('_', ' ').replace('upi id', 'UPI id').replace('fssai number', 'food licence (F S S A I) number')}: {value}."
     return run(f)
 
 
