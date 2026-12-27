@@ -67,7 +67,7 @@ def test_customer_told_the_truth_when_llm_fails_after_order(seeded, monkeypatch)
     """The model placed the order, then timed out: the customer must hear the order number, not 'try again'."""
     from app.services import customer_agent, llm
 
-    def fake(msgs, tools, execute):
+    def fake(msgs, tools, execute, **k):
         e = llm.LLMError("timed out")
         e.tool_log = [{"tool": "confirm_order", "args": {}, "result": {
             "order_id": 99, "summary": "2 x Mango Pickle 500g", "total": 340.0, "due_date": "2026-12-28", "upi_link": None}}]
@@ -125,7 +125,7 @@ def test_typed_command_runs_a_real_tool(seeded, monkeypatch):
     """The mic assistant must act through the voice tools (same rules), not make things up."""
     from app.services import llm
 
-    def fake(msgs, tools, execute):
+    def fake(msgs, tools, execute, **k):
         r = execute("update_order", {"action": "packed", "customer_name": "Meena"})
         return r["say"], [{"tool": "update_order", "args": {}, "result": r}]
     monkeypatch.setattr(llm, "run_with_tools", fake)

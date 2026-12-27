@@ -1,6 +1,7 @@
 """Sarvam chat completions (OpenAI-compatible) with a small tool-calling loop."""
 import json
 import logging
+import time
 from typing import Callable
 
 import httpx
@@ -18,19 +19,25 @@ class LLMError(Exception):
 
 
 def chat(messages: list[dict], tools: list[dict] | None = None, temperature: float = 0.3,
-         max_tokens: int = 2000) -> dict:
+         max_tokens: int = 2000, model: str | None = None, tool_choice=None) -> dict:
     if not config.SARVAM_API_KEY:
         raise LLMError("SARVAM_API_KEY is not set")
-    body = {"model": config.LLM_MODEL, "messages": messages, "temperature": temperature,
-            "max_tokens": max_tokens, "reasoning_effort": "low"}
+    model = model or config.LLM_MODEL
+    body = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+    if model == "sarvam-105b":
+        body["reasoning_effort"] = "low"          # the only model that thinks before answering
     if tools:
         body["tools"] = tools
-        body["tool_choice"] = "auto"
-    try:
-        r = sarvam_http.post(URL, headers={"api-subscription-key": config.SARVAM_API_KEY},
-                       json=body, timeout=60)
-    except httpx.HTTPError as e:
-        raise LLMError(str(e)) from e
+        body["tool_choice"] = tool_choice or "auto"
+    for attempt in range(2):
+        try:
+            r = sarvam_http.post(URL, headers={"api-subscription-key": config.SARVAM_API_KEY},
+                                 json=body, timeout=60)
+        except httpx.HTTPError as e:
+            raise LLMError(str(e)) from e
+        if r.status_code != 429 or attempt:
+            break
+        time.sleep(0.8)                            # rate limited: one short wait, then one retry
     if r.status_code >= 300:
         raise LLMError(f"HTTP {r.status_code}: {r.text[:300]}")
     return r.json()["choices"][0]["message"]
@@ -38,7 +45,8 @@ def chat(messages: list[dict], tools: list[dict] | None = None, temperature: flo
 
 def run_with_tools(messages: list[dict], tools: list[dict],
                    execute: Callable[[str, dict], dict], max_rounds: int = 6,
-                   after_tools: Callable[[list[dict]], str | None] | None = None) -> tuple[str, list[dict]]:
+                   after_tools: Callable[[list[dict]], str | None] | None = None,
+                   model: str | None = None) -> tuple[str, list[dict]]:
     """Call the model, run any tools it asks for, feed results back, until it answers in text.
     after_tools(tool_log) may return the reply itself (e.g. "Saved. Next question") to skip the extra
     model call that would only phrase it. Returns (final_text, tool_log)."""
@@ -47,7 +55,7 @@ def run_with_tools(messages: list[dict], tools: list[dict],
     nudged = False
     for _ in range(max_rounds):
         try:
-            msg = chat(msgs, tools)
+            msg = chat(msgs, tools, model=model)
         except LLMError as e:
             e.tool_log = tool_log
             raise

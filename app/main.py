@@ -31,6 +31,10 @@ def _seed_if_empty():
 async def lifespan(app: FastAPI):
     db.init()
     _seed_if_empty()
+    if config.SARVAM_API_KEY and not config.env("DIDI_DISABLE_SCHEDULER"):
+        import threading
+        from .services import onboarding
+        threading.Thread(target=onboarding.warm_translations, daemon=True).start()
     sched = None if config.env("DIDI_DISABLE_SCHEDULER") else scheduler.start()
     yield
     if sched:

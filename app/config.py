@@ -16,7 +16,9 @@ def env(name: str, default: str = "") -> str:
 
 
 SARVAM_API_KEY = env("SARVAM_API_KEY")
-LLM_MODEL = env("DIDI_LLM_MODEL", "sarvam-105b")
+LLM_MODEL = env("DIDI_LLM_MODEL", "sarvam-105b")          # thinks first: customer chats (safety), listings
+# no hidden "thinking": ~0.3 s instead of ~2 s. Used where she is waiting on a live voice reply.
+LLM_FAST_MODEL = env("DIDI_LLM_FAST_MODEL", "sarvam-105b-conversations")
 DIDI_TOOL_KEY = env("DIDI_TOOL_KEY", "change-me-didi-key")
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL")
 DB_PATH = Path(env("DIDI_DB_PATH", str(ROOT / "data" / "didi.db")))

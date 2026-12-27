@@ -1,15 +1,17 @@
 """Her first conversation with Didi: setting up the shop by talking, not filling forms.
 
-The same conversation runs on the phone (Sarvam agent, call_reason='setup') and in the browser
-(the onboarding screen, when no call can be placed). Every answer is saved at once through the same
-tools the phone agent uses, so the live checklist on screen fills in while she talks.
+Built for speed: the code runs the conversation (which question comes next, what counts as done) and
+the fast model (no hidden thinking, ~0.3 s) only pulls the answer to the current question out of what
+she said, into a fixed shape. Code then checks it and saves it through the same tools the phone agent
+uses, so the live checklist on screen fills in while she talks. A turn is one quick model call.
 """
 import json
-import re
 import logging
+import re
 
+from .. import config
 from . import llm, speech
-from .assistant import _executor, _fn, S, N
+from .assistant import _executor
 
 log = logging.getLogger("didi.onboarding")
 
@@ -17,40 +19,40 @@ LANG_CODES = {"Hindi": "hi-IN", "English": "en-IN", "Bengali": "bn-IN", "Gujarat
               "Malayalam": "ml-IN", "Marathi": "mr-IN", "Odia": "od-IN", "Punjabi": "pa-IN", "Tamil": "ta-IN",
               "Telugu": "te-IN"}
 
-TOOLS = [
-    _fn("add_product", "Save one product and pack size she sells, with its price. Call once per pack size.",
-        {"product": S, "pack": S, "pack_qty": N, "price": N, "min_price": N, "shelf_life_days": N, "unit": S,
-         "ingredients": S, "allergens": S}, ["product", "pack", "pack_qty", "price"]),
-    _fn("update_profile", "Save one detail of her shop. field: upi_id | call_time | village | delivery_note | fssai_number.",
-        {"field": S, "value": S}, ["field", "value"]),
-]
+QUESTIONS = {
+    "products": "Tell me what you make: the pack size, its price, and how many days it stays good.",
+    "more": "Anything else? Another pack size or another product? If not, just say no.",
+    "upi_id": "What is your UPI id, for customers to pay you? It looks like name@bank.",
+    "delivery_note": "Do customers pick up from your home, or do you deliver? And where?",
+    "call_time": "What time should I call you every morning? Any time between 5 and 11.",
+    "fssai_number": "Last question: do you have an FSSAI number? If not, that is fine.",
+}
+OPENING = "Namaste {name}! I am Didi, your business helper. Let us set up your shop together, it takes 5 minutes. "
+DONE_SAY = "Your shop is ready, {name}! Tomorrow morning I will call you with your day's work."
+NOTED = {"upi_id": "I have noted your UPI id: {v}.", "delivery_note": "I have noted how customers get your food.",
+         "call_time": "I will call you every morning at {v}.", "fssai_number": "I have noted your FSSAI number."}
+PLACEHOLDER = re.compile(r"\b(unknown|unspecified|unnamed|product|item|same|none|n/?a)\b", re.I)
+UPI_RE = re.compile(r"[A-Za-z0-9._-]{2,}@[A-Za-z][A-Za-z0-9]{1,}")
 
-SYSTEM = """You are Didi, a warm business helper, on the first call with {name}, who makes home food \
-products in {village}. You are setting up her shop by talking. Speak {language}, in short simple \
-sentences, like a friendly older sister. Never use English words she may not know. Keep every reply under \
-30 words and ask at most one or two things at a time. Her answers may be short ("250g", "30"): put them \
-together with what she said before.
-
-Collect, in this order. SAVE AS SOON AS YOU CAN, with a tool, before asking the next thing. Never say you saved something unless you called the tool in this turn:
-1. Products. The moment you know a product, one pack size and its price, call add_product right away \
-(pack_qty in kg: 250g = 0.25, 1kg = 1). If she did not say a lowest price, use the same price; do not ask. \
-If she said how many days it stays good, pass shelf_life_days; if not, ask that once together with your \
-next question. Then ask if she has other pack sizes or other products; if she says no, move on.
-2. Her UPI id for payments (looks like name@bank) -> update_profile upi_id.
-3. Pickup from home, or delivery too, and to where -> update_profile delivery_note.
-4. What time each morning Didi should call her (between 5 and 11) -> update_profile call_time.
-5. Her FSSAI registration number if she has one -> update_profile fssai_number. If not, say that is fine, \
-Didi will remind her later.
-
-Already saved so far: {saved}
-Do not ask again for anything already saved, but if she corrects or spells out something already saved (\"it's R E H double A N\"), save the corrected value again with the tool. Rules: only dry foods that last at least 7 days are supported \
-now; if she makes cooked or fresh food, say kindly it is coming later. If a tool says ok=false, explain the \
-reason simply and ask again. After saving, say what you saved in a few words, then ask the next thing. \
-When everything is saved, thank her, tell her that tomorrow morning Didi will call with her day's work, \
-and end with the exact word [DONE]."""
-
-OPENING = ("Namaste {name}! I am Didi, your business helper. Let us set up your shop together. "
-           "It takes about five minutes. First tell me: what do you make and sell?")
+_O = lambda **p: {"type": "object", "properties": p}
+_ITEM = _O(product={"type": "string", "description": "what it is, like lemon pickle or papad"},
+           pack={"type": "string", "description": "pack size like 250g or 1kg"},
+           pack_qty={"type": "number", "description": "pack size in kg: 250g = 0.25"},
+           price={"type": "number", "description": "rupees for one pack"},
+           min_price={"type": "number", "description": "lowest price she accepts, only if she said it"},
+           shelf_life_days={"type": "integer", "description": "days it stays good: 2 months = 60, 6 months = 180, 1 year = 365"})
+EXTRACT = {
+    "products": ("Products, pack sizes and prices she mentioned now or just before. Leave a field empty if she "
+                 "did not say it; never guess. no_more = true if she says there is nothing else.",
+                 _O(items={"type": "array", "items": _ITEM}, no_more={"type": "boolean"})),
+    "upi_id": ("Her UPI id written as name@bank. Turn 'rehan at canara' into rehan@canara; join spelled letters "
+               "('R E H double A N' = rehaan). Empty if she did not give one.", _O(value={"type": "string"})),
+    "delivery_note": ("How customers get the food: pickup from her home, or delivery and to where. Short.",
+                      _O(value={"type": "string"})),
+    "call_time": ("Morning call time she wants, as HH:MM in 24-hour time.", _O(value={"type": "string"})),
+    "fssai_number": ("Her FSSAI registration number, or has_none = true if she says she does not have one.",
+                     _O(value={"type": "string"}, has_none={"type": "boolean"})),
+}
 
 
 def checklist(conn, sid: str) -> dict:
@@ -81,66 +83,167 @@ def _said_time(conn, sid):         # 08:00 is the default; count it once she con
                              (sid,)).fetchone())
 
 
+def _flag(conn, sid, what):
+    return bool(conn.execute("SELECT 1 FROM events WHERE seller_id=? AND kind='setup' AND text=?", (sid, what)).fetchone())
+
+
+def _set_flag(conn, sid, what):
+    from ..db import now_iso
+    conn.execute("INSERT INTO events(seller_id, kind, text, created_at) VALUES (?, 'setup', ?, ?)", (sid, what, now_iso()))
+    conn.commit()
+
+
+def next_step(conn, sid) -> str | None:
+    by = {x["key"]: x for x in checklist(conn, sid)["steps"]}
+    if not by["products"]["done"]:
+        return "products"
+    if not _flag(conn, sid, "products_done"):
+        return "more"
+    for k in ("upi_id", "delivery_note", "call_time"):
+        if not by[k]["done"]:
+            return k
+    if not by["fssai_number"]["done"] and not _flag(conn, sid, "fssai_none"):
+        return "fssai_number"
+    return None
+
+
+def _say(text: str, seller: dict) -> str:
+    lang = LANG_CODES.get(seller["language"], "hi-IN")
+    return text if lang == "en-IN" else speech.translate(text, lang)
+
+
 def opening(seller: dict) -> str:
-    return speech.translate(OPENING.format(name=seller["name"]), LANG_CODES.get(seller["language"], "hi-IN"))
+    return _say(OPENING.format(name=seller["name"]) + QUESTIONS["products"], seller)
 
 
-UPI_RE = re.compile(r"[A-Za-z0-9._-]{2,}@[A-Za-z][A-Za-z0-9]{1,}")
-MORE_Q = "Any other pack sizes or products? If not, tell me your UPI id, like name@bank."
-FSSAI_Q = "Last question: do you have an FSSAI number? If not, that is fine."
-NEXT_Q = {"products": "What do you make and sell? Tell me the pack size and price.",
-          "upi_id": "What is your UPI id, for customers to pay you?",
-          "delivery_note": "Do customers pick up from your home, or do you deliver?",
-          "call_time": "What time should I call you each morning?",
-          "name": "What is your name?", "village": "Which village or town are you in?"}
+def _extract(step: str, history: list[dict]) -> dict:
+    """One fast, forced call: the answer to the current question, in a fixed shape."""
+    tool = "products" if step == "more" else step
+    desc, params = EXTRACT[tool]
+    last_q = QUESTIONS[step]               # the plain question: Didi's "noted papad ..." must not be re-read as new
+    mine = [h["text"][:300] for h in history if h["role"] == "seller"]
+    mine = mine[-3:] if step == "products" else mine[-2:] if step == "more" else mine[-1:]   # a product can take two answers
+    recent = f"Didi asked: {last_q[:300]}\n" + "\n".join(f"Seller: {t}" for t in mine)
+    msg = llm.chat([{"role": "system", "content": "You read a home-food seller's answers while her shop is set up. "
+                                                   "Put what she said into the tool. Use only what she said."},
+                    {"role": "user", "content": recent}],
+                   tools=[{"type": "function", "function": {"name": tool, "description": desc, "parameters": params}}],
+                   tool_choice={"type": "function", "function": {"name": tool}},
+                   temperature=0, max_tokens=500, model=config.LLM_FAST_MODEL)
+    for c in msg.get("tool_calls") or []:
+        if c["function"]["name"] == tool:
+            try:
+                return json.loads(c["function"].get("arguments") or "{}")
+            except json.JSONDecodeError:
+                return {}
+    return {}
+
+
+def _heard(value, text: str) -> bool:
+    """Was this number really said? (the model must not invent a pack size or a price)"""
+    digits = re.sub(r"\D", "", str(value).split(".")[0])
+    return bool(digits) and digits in re.sub(r"[^0-9 ]", " ", text).replace(" ", "")
 
 
 def turn(conn, seller: dict, history: list[dict]) -> dict:
-    """history: [{"role": "didi"|"seller", "text": ...}] -> Didi's next line, what was saved, progress."""
-    saved = checklist(conn, seller["id"])
-    summary = "; ".join(f"{x['key']}={json.dumps(x['value'], ensure_ascii=False)}" for x in saved["steps"] if x["done"])
-    msgs = [{"role": "system", "content": SYSTEM.format(name=seller["name"], village=seller["village"] or "her village",
-                                                        language=seller["language"], saved=summary or "nothing yet")}]
-    for h in history[-16:]:
-        msgs.append({"role": "assistant" if h["role"] == "didi" else "user", "content": h["text"][:800]})
-    execute = _executor(seller["id"], allowed={"add_product", "update_profile"})
-
-    def saved_reply(tool_log):
-        """Everything saved fine: say so and ask the next thing, without another model call."""
-        if not tool_log or not all(t["result"].get("ok") for t in tool_log):
-            return None                                  # a refusal needs the model to explain it
-        said = " ".join(t["result"].get("say") or "" for t in tool_log).strip()
-        steps = checklist(conn, seller["id"])["steps"]
-        missing = [x for x in steps if not x["done"] and not x.get("optional")]
-        if tool_log[-1]["tool"] == "add_product":
-            nxt = MORE_Q if any(x["key"] == "upi_id" for x in missing) else "Any other pack sizes or products?"
-        elif missing:
-            nxt = NEXT_Q.get(missing[0]["key"], "What next?")
-        elif not any(x["key"] == "fssai_number" and x["done"] for x in steps) and tool_log[-1]["args"].get("field") != "fssai_number":
-            nxt = FSSAI_Q
-        else:
-            return None                                  # all done: let the model say goodbye + [DONE]
-        out = f"{said} {nxt}"
-        return speech.translate(out, LANG_CODES.get(seller["language"], "hi-IN")) if seller["language"] != "English" else out
-
-    try:
-        reply, log_ = llm.run_with_tools(msgs, TOOLS, execute, after_tools=saved_reply)
-    except llm.LLMError as e:
-        log.error("setup turn failed: %s", e)
-        reply, log_ = "", e.tool_log
-        if not log_:
-            reply = "Sorry, I did not catch that. Please say it again."
+    """history: [{"role": "didi"|"seller", "text": ...}] -> Didi's next line, what was saved, done?"""
+    sid = seller["id"]
+    execute = _executor(sid, allowed={"add_product", "update_profile"})
     said = next((h["text"] for h in reversed(history) if h["role"] == "seller"), "")
-    upi = UPI_RE.search(said)
-    if upi and not any(t["tool"] == "update_profile" and t["args"].get("field") == "upi_id" and t["result"].get("ok") for t in log_):
-        r = execute("update_profile", {"field": "upi_id", "value": upi.group(0)})   # safety net: never lose a UPI id
-        log_ = [*log_, {"tool": "update_profile", "args": {"field": "upi_id"}, "result": r}]
-    done = "[DONE]" in reply
-    reply = reply.replace("[DONE]", "").strip()
-    if not reply:                                    # never claim "saved" unless something was
-        ok = any(t["result"].get("ok") for t in log_)
-        nxt = next((s for s in checklist(conn, seller["id"])["steps"] if not s["done"] and not s.get("optional")), None)
-        reply = ("Saved. " if ok else "") + (NEXT_Q.get(nxt["key"], "What next?") if nxt else "Is there anything else to add?")
-        reply = speech.translate(reply, LANG_CODES.get(seller["language"], "hi-IN")) if seller["language"] != "English" else reply
-    return {"say": reply, "done": done,
-            "saved": [{"tool": t["tool"], "ok": t["result"].get("ok"), "say": t["result"].get("say")} for t in log_]}
+    mine = [h["text"] for h in history if h["role"] == "seller"]
+    first = next_step(conn, sid)
+    heard = " ".join(mine[-3:] if first == "products" else mine[-2:] if first == "more" else mine[-1:])
+    saved, lines, ask = [], [], None
+
+    def save(tool, args, line=None):
+        r = execute(tool, args)
+        saved.append({"tool": tool, "ok": r.get("ok"), "say": r.get("say")})
+        lines.append((line or r.get("say", "")) if r.get("ok") else r.get("say", "That did not work."))
+        return r.get("ok")
+
+    # a UPI id said at any point is never lost
+    m = UPI_RE.search(said)
+    if m and not checklist(conn, sid)["seller"]["upi_id"]:
+        save("update_profile", {"field": "upi_id", "value": m.group(0)}, NOTED["upi_id"].format(v=m.group(0)))
+
+    if saved and next_step(conn, sid) == "more":
+        _set_flag(conn, sid, "products_done")            # she moved on to her UPI id: no more products
+    step = None if saved else next_step(conn, sid)     # her answer was the UPI id: nothing else to read in it
+    def answer(step) -> bool:
+        """Read and save her answer to `step`. False when nothing matched, i.e. she skipped ahead."""
+        nonlocal ask
+        try:
+            got = _extract(step, history)
+        except llm.LLMError as e:
+            log.error("setup extract failed: %s", e)
+            got = {}
+        if step in ("products", "more"):
+            have = {(round(float(p["price"])), p["label"].replace(" ", "").lower()) for p in checklist(conn, sid)["steps"][2]["value"]}
+            for it in got.get("items") or []:
+                name, pack, price = (it.get("product") or "").strip(), (it.get("pack") or "").strip(), it.get("price")
+                if not name or PLACEHOLDER.search(name):           # "also 500 gram for 55": the product she just named
+                    last = conn.execute("SELECT name FROM products WHERE seller_id=? ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
+                    name = last[0] if last else ""
+                if not name or (step == "more" and got.get("no_more") and not (pack and price)):
+                    continue
+                if not it.get("shelf_life_days"):          # another pack of a product she already has
+                    row = conn.execute("SELECT shelf_life_days FROM products WHERE seller_id=? AND lower(name)=lower(?)",
+                                       (sid, name)).fetchone()
+                    if row and row[0]:
+                        it["shelf_life_days"] = row[0]
+                if not pack or not _heard(pack, heard) or not price or not _heard(price, heard):
+                    ask = f"For {name}, tell me the pack size and its price."
+                    continue
+                if not it.get("shelf_life_days"):
+                    ask = f"How many days does {name} stay good?"
+                    continue
+                if (round(float(price)), pack.replace(" ", "").lower()) in have:
+                    continue                                       # already saved earlier
+                qty = it.get("pack_qty") or 0
+                save("add_product", {"product": name, "pack": pack, "pack_qty": qty, "price": price,
+                                     "min_price": it.get("min_price") or price, "shelf_life_days": it["shelf_life_days"]},
+                     f"I have noted {name}, {pack}, {price:g} rupees.")
+            if step == "more" and got.get("no_more") and not any(x["ok"] for x in saved) and not ask:
+                _set_flag(conn, sid, "products_done")
+        elif step == "fssai_number":
+            if got.get("has_none"):
+                _set_flag(conn, sid, "fssai_none")
+                lines.append("That is fine, I will remind you later.")
+            elif got.get("value"):
+                save("update_profile", {"field": "fssai_number", "value": got["value"]}, NOTED["fssai_number"])
+        elif got.get("value") and not (step == "upi_id" and saved):
+            save("update_profile", {"field": step, "value": got["value"]}, NOTED[step].format(v=got["value"]))
+        return bool(got.get("items") or got.get("no_more") or got.get("value") or got.get("has_none"))
+
+    for _ in range(2):            # "anything else?" left unanswered + the question she skipped ahead to
+        if not step or answer(step) or step != "more":
+            break
+        _set_flag(conn, sid, "products_done")          # she moved on: no more products; read it as the next answer
+        step = next_step(conn, sid)
+
+    nxt = next_step(conn, sid)
+    if ask:
+        pass
+    elif nxt is None:
+        ask = DONE_SAY.format(name=seller["name"])
+    elif nxt == step and not any(s["ok"] for s in saved):
+        ask = ("Sorry, I did not catch that. " if not lines else "") + QUESTIONS[nxt]
+    else:
+        ask = QUESTIONS[nxt]
+    # the question is translated on its own so it comes from the cache; only the "noted ..." part is new
+    head = _say(" ".join(lines), seller) if lines else ""
+    return {"say": f"{head} {_say(ask, seller)}".strip(), "done": nxt is None, "saved": saved}
+
+
+def warm_translations() -> None:
+    """Translate the fixed questions into every language once at start-up (the host forgets its cache on
+    restart), so a setup turn in Hindi or Tamil never waits for these."""
+    for lang in LANG_CODES.values():
+        if lang == "en-IN":
+            continue
+        for text in [*QUESTIONS.values(), "Sorry, I did not catch that.", "That is fine, I will remind you later."]:
+            try:
+                speech.translate(text, lang)
+            except Exception as e:                       # warming is best effort
+                log.warning("warm %s failed: %s", lang, e)
+                return

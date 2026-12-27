@@ -18,27 +18,56 @@ def test_signup_makes_an_id_and_refuses_duplicates(seeded):
         assert c.get("/api/sellers/nobody/setup").status_code == 404
 
 
-def test_setup_turn_saves_through_the_real_tools(seeded, monkeypatch):
-    from app.services import llm
+def _fake_extract(answers):
+    """Stands in for the fast model: returns the next canned extraction, and records the step it was asked."""
+    asked = []
 
-    def fake(msgs, tools, execute, after_tools=None):
-        assert "Tamil" in msgs[0]["content"]             # she is spoken to in her language
-        log = [{"tool": "add_product", "args": {}, "result": execute("add_product", {
-                   "product": "Lime Pickle", "pack": "250g", "pack_qty": 0.25, "price": 90, "shelf_life_days": 120})},
-               {"tool": "update_profile", "args": {}, "result": execute("update_profile", {"field": "upi_id", "value": "sita@upi"})},
-               {"tool": "update_profile", "args": {}, "result": execute("update_profile", {"field": "call_time", "value": "6:30"})},
-               {"tool": "update_profile", "args": {}, "result": execute("update_profile", {"field": "delivery_note", "value": "Pickup only"})},
-               {"tool": "set_price", "args": {}, "result": execute("set_price", {"product": "Lime Pickle", "price": 1})}]
-        return "Saved everything. Didi will call tomorrow morning. [DONE]", log
-    monkeypatch.setattr(llm, "run_with_tools", fake)
+    def chat(msgs, tools=None, tool_choice=None, **k):
+        step = tool_choice["function"]["name"]
+        asked.append(step)
+        args = answers.pop(0) if answers else {}
+        import json
+        return {"content": "", "tool_calls": [{"id": "t", "function": {"name": step, "arguments": json.dumps(args)}}]}
+    return chat, asked
+
+
+def test_setup_walks_every_step_through_the_real_tools(seeded, monkeypatch):
+    """The code asks each question in turn; the model only reads her answer. One model call per turn."""
+    from app.services import llm, speech
+    monkeypatch.setattr(speech, "translate", lambda text, lang: text)
+    chat, asked = _fake_extract([
+        {"items": [{"product": "Lime Pickle", "pack": "250g", "pack_qty": 0.25, "price": 90, "shelf_life_days": 120}]},
+        {"items": [], "no_more": True},
+        {"value": "sita@upi"},
+        {"value": "Pickup only"},
+        {"value": "6:30"},
+        {"has_none": True},
+    ])
+    monkeypatch.setattr(llm, "chat", chat)
+    said = ["lime pickle 250g 90 rupees, 4 months", "no", "sita at upi", "pickup only", "6:30", "no fssai"]
     with TestClient(app) as c:
         sid = c.post("/api/sellers", json={"name": "Sita", "phone": "9876500000", "language": "Tamil",
                                            "village": "Melur"}).json()["seller"]["id"]
-        r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": [{"role": "seller", "text": "I make lime pickle"}]}).json()
-        assert r["done"] is True and "[DONE]" not in r["say"]
-        assert [s["ok"] for s in r["saved"]] == [True, True, True, True, False]   # set_price is not a setup tool
-        assert r["state"]["ready"] is True
-        assert r["state"]["seller"]["call_time"] == "06:30"
+        h = []
+        for text in said:
+            h.append({"role": "seller", "text": text})
+            r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": h}).json()
+            h.append({"role": "didi", "text": r["say"]})
+        assert asked == ["products", "products", "upi_id", "delivery_note", "call_time", "fssai_number"]
+        assert r["done"] is True and r["state"]["ready"] is True
+        assert r["state"]["seller"]["call_time"] == "06:30" and r["state"]["seller"]["upi_id"] == "sita@upi"
+
+
+def test_setup_never_saves_a_price_she_did_not_say(seeded, monkeypatch):
+    """If the model invents a pack or a price, nothing is saved and Didi asks for it."""
+    from app.services import llm
+    chat, _ = _fake_extract([{"items": [{"product": "Papad", "pack": "250g", "pack_qty": 0.25, "price": 30, "shelf_life_days": 60}]}])
+    monkeypatch.setattr(llm, "chat", chat)
+    with TestClient(app) as c:
+        sid = c.post("/api/sellers", json={"name": "Gita", "phone": "9811122233", "village": "Pali", "language": "English"}).json()["seller"]["id"]
+        r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": [{"role": "seller", "text": "I make papad"}]}).json()
+        assert r["state"]["steps"][2]["done"] is False
+        assert "pack size and its price" in r["say"] and "noted" not in r["say"]
 
 
 def test_app_briefing_is_short(seeded):
@@ -59,34 +88,19 @@ def test_costly_endpoints_are_rate_limited(seeded, monkeypatch):
     limits._hits.clear()
 
 
-def test_setup_turn_never_claims_saved_and_keeps_upi(seeded, monkeypatch):
-    """If the model says nothing, Didi asks the next missing question instead of saying 'Saved',
-    and a UPI id in her words is saved even when the model forgot to call the tool."""
+def test_upi_id_said_early_is_kept_and_model_failure_is_honest(seeded, monkeypatch):
+    """A UPI id in her words is saved even before Didi asks for it; if the model fails, Didi says she
+    did not catch it and asks again, never 'noted'."""
     from app.services import llm
-    monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": "\n"})
-    with TestClient(app) as c:
-        sid = c.post("/api/sellers", json={"name": "Gita", "phone": "9811122233", "village": "Pali", "language": "English"}).json()["seller"]["id"]
-        r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": [{"role": "seller", "text": "hello"}]}).json()
-        assert not r["say"].startswith("Saved") and "make" in r["say"]
-        r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": [{"role": "seller", "text": "my upi is gita.p@okaxis"}]}).json()
-        assert r["state"]["seller"]["upi_id"] == "gita.p@okaxis" and r["say"].startswith("Saved")
-
-
-def test_saved_turn_needs_only_one_model_call(seeded, monkeypatch):
-    """After a successful save, Didi's next line is written in code: the model is called once, not twice."""
-    from app.services import llm
-    calls = []
-
-    def chat(msgs, tools=None, **k):
-        calls.append(1)
-        return {"content": "", "tool_calls": [{"id": "t1", "function": {"name": "update_profile",
-                "arguments": '{"field": "upi_id", "value": "gita@okaxis"}'}}]}
-    monkeypatch.setattr(llm, "chat", chat)
+    def broken(*a, **k):
+        raise llm.LLMError("down")
+    monkeypatch.setattr(llm, "chat", broken)
     with TestClient(app) as c:
         sid = c.post("/api/sellers", json={"name": "Gita", "phone": "9811100001", "village": "Pali", "language": "English"}).json()["seller"]["id"]
-        r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": [{"role": "seller", "text": "gita@okaxis"}]}).json()
-        assert len(calls) == 1
-        assert r["say"].startswith("Saved the UPI id: gita@okaxis.") and "make" in r["say"]   # next missing step: products
+        r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": [{"role": "seller", "text": "hello"}]}).json()
+        assert r["say"].startswith("Sorry, I did not catch that.") and "make" in r["say"]
+        r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": [{"role": "seller", "text": "my upi is gita.p@okaxis"}]}).json()
+        assert r["state"]["seller"]["upi_id"] == "gita.p@okaxis" and "noted your UPI id" in r["say"]
 
 
 def test_voice_turn_in_one_request(seeded, monkeypatch):
@@ -94,7 +108,7 @@ def test_voice_turn_in_one_request(seeded, monkeypatch):
     from app.services import assistant, llm, speech
     monkeypatch.setattr(assistant, "transcribe", lambda data, name: {"text": "my upi is gita@okaxis", "language": "en-IN"})
     monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": "", "tool_calls": [{"id": "t1", "function": {
-        "name": "update_profile", "arguments": '{"field": "upi_id", "value": "gita@okaxis"}'}}]})
+        "name": "products", "arguments": '{"items": []}'}}]})
     monkeypatch.setattr(speech, "tts", lambda text, lang: b"ID3fake")
     with TestClient(app) as c:
         sid = c.post("/api/sellers", json={"name": "Gita", "phone": "9811100002", "village": "Pali", "language": "English"}).json()["seller"]["id"]

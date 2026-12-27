@@ -5,6 +5,7 @@ same tools the phone agent uses (app/api/voice_tools.py), so every limit and rul
 on the call and in the app. The reply comes back in the language she spoke.
 """
 import json
+import re
 import logging
 
 import httpx
@@ -42,10 +43,12 @@ def _fn(name, desc, props, required=()):
 S, N = {"type": "string"}, {"type": "number"}
 TOOLS = [
     _fn("briefing", "Today's full summary: orders to pack, stock, money, issues.", {}),
-    _fn("ask", "Answer one question. topic: earnings_today | earnings_week | earnings_month | pending_payments | stock | orders_today | best_sellers | issues.",
+    _fn("ask", "Answer one question she asks, e.g. how much stock is left, what she earned, today's orders. "
+        "topic: earnings_today | earnings_week | earnings_month | pending_payments | stock | orders_today | best_sellers | issues.",
         {"topic": S, "product": S}, ["topic"]),
     _fn("record_batch", "She made a new batch of a product.", {"product": S, "quantity": N, "made_days_ago": N}, ["product", "quantity"]),
-    _fn("stock_count", "She counted how much of a product is really left.", {"product": S, "quantity": N}, ["product", "quantity"]),
+    _fn("stock_count", "She TELLS you a number she counted (e.g. 'only 2 kg papad left'). Not for questions about stock.",
+        {"product": S, "quantity": N}, ["product", "quantity"]),
     _fn("update_order", "Change an order. action: packed | delivered | delay | cancel | payment_received. Identify it by order number or customer name.",
         {"action": S, "order_ref": S, "customer_name": S, "days": N}, ["action"]),
     _fn("manual_order", "An order she took in person or by phone.",
@@ -59,7 +62,7 @@ TOOLS = [
 
 SYSTEM = """You are Didi, the business assistant inside the app of {name}, who sells home-made \
 pickles, papad and masala from {village}. She just spoke to you through the mic.
-- If she asks for something to be done, call the matching tool. If a detail is missing (which \
+- Always call a tool for facts: questions use `ask` or `briefing`. If she asks for something to be done, call the matching tool. If a detail is missing (which \
 order, how much), ask one short question instead of guessing.
 - Reply in 1-3 short, simple sentences in the SAME language and script she used. Use the tool's \
 `say` text as the facts; never invent numbers, names or orders.
@@ -97,12 +100,30 @@ def _executor(seller_id: str, allowed: set | None = None):
     return execute
 
 
+SCRIPTS = [("Hindi", "\u0900", "\u097F"), ("Bengali", "\u0980", "\u09FF"), ("Punjabi", "\u0A00", "\u0A7F"),
+           ("Gujarati", "\u0A80", "\u0AFF"), ("Odia", "\u0B00", "\u0B7F"), ("Tamil", "\u0B80", "\u0BFF"),
+           ("Telugu", "\u0C00", "\u0C7F"), ("Kannada", "\u0C80", "\u0CFF"), ("Malayalam", "\u0D00", "\u0D7F")]
+HINGLISH = re.compile(r"\b(hai|hain|kitn[aei]|kya|ka|ki|ke|ko|aaj|kal|karn[aei]|kar|ho|gaya|gayi|mera|meri|nahi|"
+                      r"bata|batao|kitna|bana|banaya|diya|liya|wala|abhi|kaise|kab|kaha|aur|bhi|hua|hui)\b", re.I)
+
+
+def reply_language(text: str) -> str:
+    """The language she used, read from her words (the fast model does not reliably notice it itself)."""
+    for name, lo, hi in SCRIPTS:
+        if any(lo <= ch <= hi for ch in text):
+            return f"{name}, in {name} script"
+    if len(HINGLISH.findall(text)) >= 1:
+        return "Hinglish: Hindi words written in English letters, like her message"
+    return "English"
+
+
 def command(seller: dict, text: str) -> dict:
     """One spoken (or typed) instruction -> {"say", "actions"}."""
-    msgs = [{"role": "system", "content": SYSTEM.format(name=seller["name"], village=seller["village"] or "India")},
+    msgs = [{"role": "system", "content": SYSTEM.format(name=seller["name"], village=seller["village"] or "India")
+             + f"\n- She wrote in {reply_language(text)}. Your reply must be in exactly that language."},
             {"role": "user", "content": text}]
     try:
-        reply, tool_log = llm.run_with_tools(msgs, TOOLS, _executor(seller["id"]))
+        reply, tool_log = llm.run_with_tools(msgs, TOOLS, _executor(seller["id"]), model=config.LLM_FAST_MODEL)
     except llm.LLMError as e:
         log.error("assistant LLM failed: %s", e)
         done = [t["result"]["say"] for t in e.tool_log if t.get("result", {}).get("say")]
