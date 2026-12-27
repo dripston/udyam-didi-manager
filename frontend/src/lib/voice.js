@@ -36,7 +36,7 @@ function browserVoice(text, lang, mine) {
     u.lang = lang
     const v = window.speechSynthesis.getVoices().find((x) => x.lang?.replace('_', '-').startsWith(lang.slice(0, 2)))
     if (v) u.voice = v
-    u.rate = 0.95
+    u.rate = 1.1
     u.onend = u.onerror = () => resolve()
     window.speechSynthesis.speak(u)
   })

@@ -10,6 +10,7 @@ import logging
 import httpx
 
 from .. import config
+from . import sarvam_http
 from . import llm
 
 log = logging.getLogger("didi.assistant")
@@ -21,7 +22,7 @@ def transcribe(audio: bytes, filename: str = "speech.wav") -> dict:
     if not config.SARVAM_API_KEY:
         raise llm.LLMError("SARVAM_API_KEY is not set")
     try:
-        r = httpx.post("https://api.sarvam.ai/speech-to-text",
+        r = sarvam_http.post("https://api.sarvam.ai/speech-to-text",
                        headers={"api-subscription-key": config.SARVAM_API_KEY},
                        files={"file": (filename, audio, "audio/wav")},
                        data={"model": STT_MODEL, "language_code": "unknown"}, timeout=60)

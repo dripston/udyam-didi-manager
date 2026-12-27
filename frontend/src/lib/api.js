@@ -4,7 +4,9 @@ export class RuleError extends Error {}
 
 // AI answers can take a while; anything else should be quick. A dropped connection must never
 // leave her staring at "working on it" forever.
-const SLOW = /\/(command|voice|setup\/|tts|translate|listing)|\/sim\//
+const SLOW = /\/(command|voice|setup\/|translate|listing)|\/sim\//
+// her voice: if it is not ready in 12 s, the phone's own voice speaks instead of making her wait
+const wait = (path) => (path.endsWith('/tts') ? 12000 : SLOW.test(path) ? 75000 : 30000)
 async function req(method, path, body) {
   let r
   try {
@@ -12,7 +14,7 @@ async function req(method, path, body) {
       method,
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(SLOW.test(path) ? 75000 : 30000),
+      signal: AbortSignal.timeout(wait(path)),
     })
   } catch {
     throw new Error('network')

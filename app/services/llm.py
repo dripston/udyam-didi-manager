@@ -6,6 +6,7 @@ from typing import Callable
 import httpx
 
 from .. import config
+from . import sarvam_http
 
 log = logging.getLogger("didi.llm")
 URL = "https://api.sarvam.ai/v1/chat/completions"
@@ -26,7 +27,7 @@ def chat(messages: list[dict], tools: list[dict] | None = None, temperature: flo
         body["tools"] = tools
         body["tool_choice"] = "auto"
     try:
-        r = httpx.post(URL, headers={"api-subscription-key": config.SARVAM_API_KEY},
+        r = sarvam_http.post(URL, headers={"api-subscription-key": config.SARVAM_API_KEY},
                        json=body, timeout=60)
     except httpx.HTTPError as e:
         raise LLMError(str(e)) from e

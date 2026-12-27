@@ -279,7 +279,7 @@ def update_profile(body: Profile):
             raise BusinessRuleError("A UPI id looks like name@bank. Please spell it again.")
         conn.execute(f"UPDATE sellers SET {body.field}=? WHERE id=?", (value, body.seller_id))
         log_event(conn, body.seller_id, "profile", f"{body.field} set to {value}.")
-        return f"Saved her {body.field.replace('_', ' ')}: {value}."
+        return f"Saved the {body.field.replace('_', ' ').replace('upi id', 'UPI id').replace('fssai number', 'FSSAI number')}: {value}."
     return run(f)
 
 

@@ -10,6 +10,7 @@ import threading
 import httpx
 
 from .. import config
+from . import sarvam_http
 
 log = logging.getLogger("didi.speech")
 CACHE = config.DB_PATH.parent / "speech_cache"
@@ -22,20 +23,23 @@ def _key(*parts) -> str:
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:24]
 
 
+PACE = 1.2        # 0.95 sounded slow to listeners; 1.2 is brisk but still clear
+
+
 def tts(text: str, language: str) -> bytes | None:
     text = " ".join(text.split())[:1500]
     if not text or language not in LANGS or not config.SARVAM_API_KEY:
         return None
     CACHE.mkdir(parents=True, exist_ok=True)
     # 16 kHz MP3: 2.5x smaller than the default WAV and a little faster to make; fine for a voice
-    f = CACHE / f"tts_{_key(TTS_MODEL, TTS_SPEAKER, language, text, 'mp3-16k')}.mp3"
+    f = CACHE / f"tts_{_key(TTS_MODEL, TTS_SPEAKER, language, text, 'mp3-16k', str(PACE))}.mp3"
     if f.exists():
         return f.read_bytes()
     try:
-        r = httpx.post("https://api.sarvam.ai/text-to-speech",
+        r = sarvam_http.post("https://api.sarvam.ai/text-to-speech",
                        headers={"api-subscription-key": config.SARVAM_API_KEY},
                        json={"text": text, "target_language_code": language, "speaker": TTS_SPEAKER,
-                             "model": TTS_MODEL, "pace": 0.95,
+                             "model": TTS_MODEL, "pace": PACE,
                              "speech_sample_rate": 16000, "output_audio_codec": "mp3"}, timeout=30)
         if r.status_code >= 300:
             log.warning("tts failed %s: %s", r.status_code, r.text[:300])

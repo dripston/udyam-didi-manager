@@ -12,6 +12,7 @@ import logging
 import httpx
 
 from .. import config
+from . import sarvam_http
 from ..db import now_iso, row
 
 log = logging.getLogger("didi.messaging")
@@ -72,7 +73,7 @@ def translate(text: str, target: str | None) -> str:
     if not target or target == "en-IN" or not config.SARVAM_API_KEY:
         return text
     try:
-        r = httpx.post("https://api.sarvam.ai/translate",
+        r = sarvam_http.post("https://api.sarvam.ai/translate",
                        headers={"api-subscription-key": config.SARVAM_API_KEY},
                        json={"input": text, "source_language_code": "en-IN",
                              "target_language_code": target, "model": "sarvam-translate:v1"},
