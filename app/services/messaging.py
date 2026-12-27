@@ -57,9 +57,14 @@ def telegram_secret() -> str:
     return hashlib.sha256(f"didi:{config.TELEGRAM_BOT_TOKEN}".encode()).hexdigest()[:48]
 
 
+# One kept-alive connection to Telegram: a fresh TLS handshake per reply cost 1.5-5 s on the small server.
+_tg = httpx.Client(timeout=httpx.Timeout(15, connect=10),
+                   limits=httpx.Limits(max_connections=10, max_keepalive_connections=5, keepalive_expiry=600))
+
+
 def telegram(method: str, **payload) -> dict:
     try:
-        r = httpx.post(f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}/{method}", json=payload, timeout=15)
+        r = _tg.post(f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}/{method}", json=payload)
         return r.json()
     except (httpx.HTTPError, ValueError) as e:
         log.warning("Telegram %s error: %s", method, e)
@@ -67,7 +72,8 @@ def telegram(method: str, **payload) -> dict:
 
 
 def _send_telegram(chat: str, text: str) -> str:
-    r = telegram("sendMessage", chat_id=chat.removeprefix("tg:"), text=text[:4096])
+    r = telegram("sendMessage", chat_id=chat.removeprefix("tg:"), text=text[:4096],
+                 reply_markup={"inline_keyboard": [[{"text": "🛒 Order with buttons", "callback_data": "menu"}]]})
     if r.get("ok"):
         return "sent"
     log.warning("Telegram send failed: %s", r.get("description"))

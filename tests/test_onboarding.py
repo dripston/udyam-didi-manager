@@ -171,23 +171,55 @@ def test_whatsapp_webhook_checks_meta_signature(seeded, monkeypatch):
     assert got and got[0][1] == "+919000000001" and got[0][2] == "hi"
 
 
-def test_telegram_bot_chats_as_the_shop(seeded, monkeypatch):
+def test_telegram_shop_orders_with_buttons_and_no_model(seeded, monkeypatch):
     from app import config
-    from app.services import customer_agent, messaging
+    from app.services import customer_agent, inventory, messaging, telegram_shop
     from app.db import tx, row
-    sent, got = [], []
+    calls, asked = [], []
+    monkeypatch.setattr(config, "TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setattr(messaging, "telegram", lambda method, **p: calls.append((method, p)) or {"ok": True})
+    monkeypatch.setattr(customer_agent, "handle_message", lambda *a: asked.append(a))
+    H = {"X-Telegram-Bot-Api-Secret-Token": messaging.telegram_secret()}
+    def tap(data):
+        return {"callback_query": {"id": "1", "data": data, "from": {"first_name": "Asha"},
+                                   "message": {"message_id": 5, "chat": {"id": 777, "type": "private"}}}}
+    def buttons():
+        return [b["callback_data"] for r in calls[-1][1]["reply_markup"]["inline_keyboard"] for b in r]
+    with TestClient(app) as c:
+        assert c.post("/webhooks/telegram", json={"message": {"chat": {"id": 777, "type": "private"}, "text": "/start"}}).status_code == 403
+        c.post("/webhooks/telegram", headers=H, json={"message": {"chat": {"id": 777, "type": "private"},
+                                                                  "from": {"first_name": "Asha"}, "text": "/start"}})
+        assert calls[-1][0] == "sendMessage" and "Tap what you" in calls[-1][1]["text"]
+        product = next(b for b in buttons() if b.startswith("p:"))
+        c.post("/webhooks/telegram", headers=H, json=tap(product))
+        assert calls[-1][0] == "editMessageText" and "How many" in calls[-1][1]["text"]
+        c.post("/webhooks/telegram", headers=H, json=tap(f"q:{product[2:]}:2"))
+        assert "Place this order" in calls[-1][1]["text"]
+        c.post("/webhooks/telegram", headers=H, json=tap(f"c:{product[2:]}:2"))
+        assert "placed" in calls[-1][1]["text"]
+        paid = next(b for b in buttons() if b.startswith("paid:"))
+        c.post("/webhooks/telegram", headers=H, json=tap(f"c:{product[2:]}:2"))      # double tap: not placed twice
+        assert "already placed" in calls[-1][1]["text"]
+        c.post("/webhooks/telegram", headers=H, json=tap(paid))
+        assert "will check" in calls[-1][1]["text"]
+        c.post("/webhooks/telegram", headers=H, json={"message": {"chat": {"id": 777, "type": "private"},
+                                                                  "text": "does the mango pickle have garlic?"}})
+    with tx() as conn:
+        o = row(conn.execute("SELECT o.* FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.phone='tg:777'"))
+        assert o["channel"] == "telegram" and o["payment_status"] == "claimed"
+    assert asked and asked[0][1:3] == ("tg:777", "does the mango pickle have garlic?")   # only typed questions use Didi
+
+
+def test_telegram_replies_keep_the_chat_id(seeded, monkeypatch):
+    from app import config
+    from app.services import messaging
+    from app.db import tx
+    sent = []
     monkeypatch.setattr(config, "TELEGRAM_BOT_TOKEN", "123:abc")
     monkeypatch.setattr(messaging, "telegram", lambda method, **p: sent.append((method, p)) or {"ok": True})
-    monkeypatch.setattr(customer_agent, "handle_message", lambda *a: got.append(a))
-    upd = {"message": {"chat": {"id": 9876543210, "type": "private"}, "from": {"first_name": "Asha"}, "text": "/start"}}
-    with TestClient(app) as c:
-        assert c.post("/webhooks/telegram", json=upd).status_code == 403
-        ok = c.post("/webhooks/telegram", json=upd, headers={"X-Telegram-Bot-Api-Secret-Token": messaging.telegram_secret()})
-        assert ok.status_code == 200
-    assert got == [(config.TELEGRAM_SELLER_ID, "tg:9876543210", "Hi", "Asha")]
-    with tx() as conn:                                   # the reply goes back through Telegram, id kept as is
+    with tx() as conn:
         from app.services import orders
         cust = orders.get_or_create_customer(conn, config.TELEGRAM_SELLER_ID, "tg:9876543210", "Asha")
         assert cust["phone"] == "tg:9876543210"
         assert messaging.send(conn, config.TELEGRAM_SELLER_ID, cust["id"], "Namaste") == "sent"
-    assert sent[-1] == ("sendMessage", {"chat_id": "9876543210", "text": "Namaste"})
+    assert sent[-1][1]["chat_id"] == "9876543210" and sent[-1][1]["text"] == "Namaste"

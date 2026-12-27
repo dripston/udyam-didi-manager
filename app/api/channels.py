@@ -79,22 +79,21 @@ async def whatsapp_incoming(request: Request, background: BackgroundTasks):
 
 @router.post("/webhooks/telegram")
 async def telegram_incoming(request: Request, background: BackgroundTasks):
-    from ..services import messaging
+    from ..services import messaging, telegram_shop
     if not config.TELEGRAM_BOT_TOKEN or not hmac.compare_digest(
             request.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), messaging.telegram_secret()):
         raise HTTPException(403, "bad secret")
-    m = (await request.json()).get("message") or {}
+    u = await request.json()
+    if u.get("callback_query"):                          # a tapped button: answered without the model
+        background.add_task(telegram_shop.on_button, u["callback_query"])
+        return {"ok": True}
+    m = u.get("message") or {}
     chat, text = m.get("chat", {}).get("id"), (m.get("text") or "").strip()
     if not chat or m.get("chat", {}).get("type") != "private":
         return {"ok": True}
-    if text.startswith("/start"):
-        text = "Hi"                                      # the button Telegram shows a new customer
-    elif not text:
-        text = "[customer sent a photo or file]"
     who = m.get("from", {})
     name = " ".join(x for x in (who.get("first_name"), who.get("last_name")) if x) or None
-    messaging.telegram("sendChatAction", chat_id=chat, action="typing")
-    background.add_task(customer_agent.handle_message, config.TELEGRAM_SELLER_ID, f"tg:{chat}", text, name)
+    background.add_task(telegram_shop.on_text, chat, text or "[customer sent a photo or file]", name)
     return {"ok": True}
 
 

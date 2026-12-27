@@ -12,6 +12,7 @@ from . import config, db, limits, scheduler
 from .api import backoffice, channels, voice_tools
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)   # its request lines would print the Telegram bot token
 
 
 def _seed_if_empty():
@@ -35,6 +36,10 @@ async def lifespan(app: FastAPI):
         import threading
         from .services import onboarding
         threading.Thread(target=onboarding.warm_translations, daemon=True).start()
+    if config.TELEGRAM_BOT_TOKEN and not config.env("DIDI_DISABLE_SCHEDULER"):  # connect before the first customer
+        import threading
+        from .services import messaging
+        threading.Thread(target=messaging.telegram, args=("getMe",), daemon=True).start()
     sched = None if config.env("DIDI_DISABLE_SCHEDULER") else scheduler.start()
     yield
     if sched:
