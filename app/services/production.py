@@ -1,6 +1,6 @@
 """Made-to-order: when customers order more than she has, Didi phones her with what to cook.
 
-Orders often come in bursts, so the call waits PRODUCTION_CALL_DELAY seconds after the latest such
+The call starts PRODUCTION_CALL_DELAY seconds (default 2, just enough for the order to be saved) after the latest such
 order and then covers all of them in one call. Recording the batch (by voice or in the app) fills the
 waiting orders first (inventory.fill_waiting).
 """
