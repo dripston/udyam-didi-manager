@@ -4,14 +4,12 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 
-def test_signup_makes_an_id_and_refuses_duplicates(seeded):
+def test_signup_makes_an_id_and_checks_the_number(seeded):
     with TestClient(app) as c:
         r = c.post("/api/sellers", json={"name": "Sita Devi", "phone": "98765 43210", "language": "Tamil", "village": "Melur"})
         assert r.status_code == 200, r.text
         sid = r.json()["seller"]["id"]
         assert sid.startswith("sita-devi-")
-        dup = c.post("/api/sellers", json={"name": "Someone", "phone": "+919876543210"})
-        assert dup.status_code == 400 and "already" in dup.json()["detail"]
         assert c.post("/api/sellers", json={"name": "X", "phone": "123"}).status_code == 400
         st = c.get(f"/api/sellers/{sid}/setup").json()
         assert st["ready"] is False and st["progress"] < 0.5
@@ -306,3 +304,14 @@ def test_call_saves_a_spoken_upi_id(seeded, monkeypatch):
             c.post("/voice/update-profile", headers={"X-Didi-Key": config.DIDI_TOOL_KEY},
                    json={"seller_id": "lakshmi", "field": "upi_id", "value": heard})
             assert c.get("/api/sellers/lakshmi/setup").json()["seller"]["upi_id"] == "rehaan@canara"
+
+
+def test_same_number_can_start_a_fresh_shop(seeded):
+    with TestClient(app) as c:
+        a = c.post("/api/sellers", json={"name": "Reena", "phone": "9000000123", "village": "Hosur"}).json()["seller"]
+        b = c.post("/api/sellers", json={"name": "Reena", "phone": "9000000123", "village": "Hosur"})
+        assert b.status_code == 200, b.text
+        b = b.json()["seller"]
+        assert b["id"] != a["id"]
+        assert c.get("/api/sellers/find", params={"phone": "9000000123"}).json()["id"] == b["id"]
+        assert a["id"] not in [s["id"] for s in c.get("/api/sellers").json()]     # old one archived, hidden

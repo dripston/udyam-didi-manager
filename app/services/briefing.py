@@ -204,6 +204,6 @@ def due_for_call(conn, now_hhmm: str) -> list[dict]:
     """Sellers whose briefing time has come and who have not had a briefing call today."""
     t = today().isoformat()
     return rows(conn.execute(
-        "SELECT * FROM sellers s WHERE s.call_time<=? AND NOT EXISTS (SELECT 1 FROM calls c "
+        "SELECT * FROM sellers s WHERE s.phone NOT LIKE 'old:%' AND s.call_time<=? AND NOT EXISTS (SELECT 1 FROM calls c "
         "WHERE c.seller_id=s.id AND c.kind='briefing' AND substr(c.created_at,1,10)=?)",
         (now_hhmm, t)))

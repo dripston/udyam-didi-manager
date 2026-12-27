@@ -27,7 +27,7 @@ def morning_calls() -> list[dict]:
 def daily_jobs() -> dict:
     with tx() as conn:
         expired = inventory.expire_batches(conn)
-        sellers = rows(conn.execute("SELECT id FROM sellers"))
+        sellers = rows(conn.execute("SELECT id FROM sellers WHERE phone NOT LIKE 'old:%'"))
         reorder = sum(reminders.reorder_reminders(conn, s["id"]) for s in sellers)
         payment = sum(reminders.payment_reminders(conn, s["id"]) for s in sellers)
     out = {"expired_batches": len(expired), "reorder_reminders": reorder, "payment_reminders": payment}

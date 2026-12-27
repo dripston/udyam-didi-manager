@@ -8,7 +8,7 @@ from datetime import timedelta
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from ..db import now_iso, rows, today, tx
+from ..db import log_event, now_iso, row, rows, today, tx
 from ..services import BusinessRuleError, briefing, game, inventory, listings, orders, safety, sarvam_calls, speech
 
 router = APIRouter(prefix="/api", tags=["back office"])
@@ -38,7 +38,7 @@ class NewSeller(BaseModel):
 
 @router.get("/sellers")
 def list_sellers():
-    return guard(lambda c: rows(c.execute("SELECT * FROM sellers ORDER BY created_at")))
+    return guard(lambda c: rows(c.execute("SELECT * FROM sellers WHERE phone NOT LIKE 'old:%' ORDER BY created_at")))
 
 
 def _new_id(conn, name: str) -> str:
@@ -59,8 +59,11 @@ def create_seller(body: NewSeller):
         phone = orders.normalize_phone(body.phone)
         if len(phone) < 12:
             raise BusinessRuleError("Please give a 10-digit mobile number.")
-        if conn.execute("SELECT 1 FROM sellers WHERE phone=?", (phone,)).fetchone():
-            raise BusinessRuleError("This number already has a shop. Open it from the start page.")
+        old = row(conn.execute("SELECT id FROM sellers WHERE phone=?", (phone,)))
+        if old:   # signing up again with the same number starts fresh; the old shop is archived, not deleted
+            conn.execute("UPDATE sellers SET phone=? WHERE id=?", (f"old:{old['id']}:{phone}", old["id"]))
+            conn.execute("DELETE FROM tg_chats WHERE seller_id=?", (old["id"],))
+            log_event(conn, old["id"], "profile", "Archived: the same number signed up for a new shop.")
         body.id = body.id or _new_id(conn, body.name)
         conn.execute(
             "INSERT INTO sellers (id, name, phone, language, village, upi_id, fssai_number, call_time, "

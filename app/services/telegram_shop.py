@@ -51,7 +51,7 @@ def _shop(conn, chat, start: str | None = None) -> dict | None:
                              (str(chat),)))
         sid = r["seller_id"] if r else None
     if not sid:
-        ids = [r["id"] for r in conn.execute("SELECT id FROM sellers LIMIT 2")]
+        ids = [r["id"] for r in conn.execute("SELECT id FROM sellers WHERE phone NOT LIKE 'old:%' LIMIT 2")]
         if len(ids) != 1:
             return None
         sid = ids[0]
@@ -60,7 +60,7 @@ def _shop(conn, chat, start: str | None = None) -> dict | None:
 
 def _shops(conn) -> tuple[str, dict]:
     """Every shop, newest first, as buttons."""
-    rows_ = conn.execute("SELECT id, name, village FROM sellers ORDER BY created_at DESC LIMIT 12").fetchall()
+    rows_ = conn.execute("SELECT id, name, village FROM sellers WHERE phone NOT LIKE 'old:%' ORDER BY created_at DESC LIMIT 12").fetchall()
     return ("Namaste! 🙏 Which shop would you like to order from?\n"
             "<i>Tip: the seller's own link opens her shop directly.</i>",
             _kb(*[[_btn(f"🏪 {r['name']}" + (f" · {r['village']}" if r["village"] else ""), f"s:{r['id']}")]
