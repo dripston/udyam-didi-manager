@@ -272,6 +272,15 @@ def test_each_shop_has_its_own_telegram_link(seeded, monkeypatch):
         assert "Meena" in calls[-1][1]["text"]
         c.post("/webhooks/telegram", headers=H, json=say("hi"))           # remembered: still Meena's shop
         assert "Meena" in calls[-1][1]["text"]
+        new_chat = lambda t: {"message": {"chat": {"id": 555, "type": "private"}, "text": t}}
+        c.post("/webhooks/telegram", headers=H, json=new_chat("hi"))       # no link: pick a shop, no silent Lakshmi
+        kb = calls[-1][1]["reply_markup"]["inline_keyboard"]
+        assert "Which shop" in calls[-1][1]["text"] and ["s:meena-x"] in [[b["callback_data"] for b in r] for r in kb]
+        c.post("/webhooks/telegram", headers=H, json={"callback_query": {"id": "1", "data": "s:meena-x",
+               "message": {"chat": {"id": 555}, "message_id": 7}, "from": {"first_name": "Ravi"}}})
+        assert "Meena" in [p for m, p in calls if m == "sendMessage"][-1]["text"]
+        c.post("/webhooks/telegram", headers=H, json=new_chat("hi"))       # picked once, remembered
+        assert "Meena" in calls[-1][1]["text"]
     with tx() as conn:
         assert row(conn.execute("SELECT seller_id FROM customers WHERE phone='tg:999'"))["seller_id"] == "meena-x"
 

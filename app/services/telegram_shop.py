@@ -33,23 +33,38 @@ def shop_link(seller_id: str) -> str | None:
     return f"https://t.me/{name}?start={seller_id}" if name else None
 
 
-def _shop(conn, chat, start: str | None = None) -> dict:
-    """The shop this chat is talking to: the link they opened, else the last one, else the default shop."""
+def _pin(conn, chat, sid: str) -> None:
+    conn.execute("INSERT INTO tg_chats (chat_id, seller_id, updated_at) VALUES (?,?,?) ON CONFLICT(chat_id) "
+                 "DO UPDATE SET seller_id=excluded.seller_id, updated_at=excluded.updated_at",
+                 (str(chat), sid, now_iso()))
+
+
+def _shop(conn, chat, start: str | None = None) -> dict | None:
+    """The shop this chat is talking to: the link they opened, else the last one they picked.
+    None when we do not know (the customer then picks from the list) - unless there is only one shop."""
     sid = None
     if start and row(conn.execute("SELECT id FROM sellers WHERE id=?", (start,))):
         sid = start
-        conn.execute("INSERT INTO tg_chats (chat_id, seller_id, updated_at) VALUES (?,?,?) ON CONFLICT(chat_id) "
-                     "DO UPDATE SET seller_id=excluded.seller_id, updated_at=excluded.updated_at",
-                     (str(chat), sid, now_iso()))
+        _pin(conn, chat, sid)
     if not sid:
         r = row(conn.execute("SELECT seller_id FROM tg_chats t JOIN sellers s ON s.id=t.seller_id WHERE chat_id=?",
                              (str(chat),)))
         sid = r["seller_id"] if r else None
     if not sid:
-        r = row(conn.execute("SELECT id FROM sellers WHERE id=?", (config.TELEGRAM_SELLER_ID,))) or \
-            row(conn.execute("SELECT id FROM sellers ORDER BY created_at LIMIT 1"))
-        sid = r["id"]
+        ids = [r["id"] for r in conn.execute("SELECT id FROM sellers LIMIT 2")]
+        if len(ids) != 1:
+            return None
+        sid = ids[0]
     return orders.seller(conn, sid)
+
+
+def _shops(conn) -> tuple[str, dict]:
+    """Every shop, newest first, as buttons."""
+    rows_ = conn.execute("SELECT id, name, village FROM sellers ORDER BY created_at DESC LIMIT 12").fetchall()
+    return ("Namaste! 🙏 Which shop would you like to order from?\n"
+            "<i>Tip: the seller's own link opens her shop directly.</i>",
+            _kb(*[[_btn(f"🏪 {r['name']}" + (f" · {r['village']}" if r["village"] else ""), f"s:{r['id']}")]
+                  for r in rows_]))
 
 
 def _btn(text: str, data: str) -> dict:
@@ -81,7 +96,7 @@ def _menu(conn, s: dict) -> tuple[str, dict | None]:
     return (f"Namaste! 🙏 Welcome to <b>{escape(s['name'])}</b>'s homemade foods{where}.\n"
             "Tap what you'd like to order:",
             _kb(*[[_btn(f"{c['product']} {c['pack']} · ₹{c['price']:g}", f"p:{c['sku_id']}")] for c in items[:20]],
-                [_btn("📦 My orders", "my")]))
+                [_btn("📦 My orders", "my"), _btn("🏪 Other shops", "shops")]))
 
 
 def _sku(conn, s: dict, sku_id: int) -> dict:
@@ -193,8 +208,8 @@ def _paid(conn, s: dict, cid: int, oid: int) -> str:
     if orders.claim_payment(conn, s["id"], oid) == "already_paid":
         return f"Order #{oid} is already marked paid. Thank you! 🙏"
     _store(conn, cid, "in", f"Paid for order {oid} (Telegram button)")
-    return (f"🙏 Thank you! {escape(s['name'])} will check her UPI and confirm order #{oid}.\n"
-            "It is not confirmed yet.")
+    return (f"🙏 Thank you! We told {escape(s['name'])} you paid for order #{oid}.\n"
+            "She will check her UPI app, and you will get a message right here the moment she confirms it.")
 
 
 def _my_orders(conn, s: dict, cid: int) -> str:
@@ -216,12 +231,21 @@ def on_button(cb: dict) -> None:
         return
     who = cb.get("from", {})
     name = " ".join(x for x in (who.get("first_name"), who.get("last_name")) if x) or None
-    new = data in ("menu", "my")
+    new = data in ("menu", "my", "shops") or data.startswith("s:")
     kb = None
     with tx() as conn:
+        if data.startswith("s:") and row(conn.execute("SELECT id FROM sellers WHERE id=?", (data[2:],))):
+            _pin(conn, chat, data[2:])
         s = _shop(conn, chat)
-        cid = orders.get_or_create_customer(conn, s["id"], f"tg:{chat}", name)["id"]
+        if data == "shops" or s is None:
+            text, kb = _shops(conn)
+            s = None
+        else:
+            cid = orders.get_or_create_customer(conn, s["id"], f"tg:{chat}", name)["id"]
+            data = "menu" if data.startswith("s:") else data
         try:
+            if s is None:
+                raise LookupError
             kind, *args = data.split(":")
             nums = [int(a) for a in args]
             if kind in ("menu", "back"):
@@ -246,6 +270,8 @@ def on_button(cb: dict) -> None:
                 return
         except BusinessRuleError as e:
             text, kb = f"Sorry: {escape(str(e))}", _kb([_btn("🛒 Back to menu", "menu")])
+        except LookupError:
+            pass
         except (ValueError, TypeError):
             return
     body = {"chat_id": chat, "text": text, "parse_mode": "HTML", "reply_markup": kb or _kb()}
@@ -260,8 +286,14 @@ def on_text(chat: int, text: str, name: str | None) -> None:
     start = text.split(maxsplit=1)[1].strip() if text.startswith("/start ") else None
     with tx() as conn:
         s = _shop(conn, chat, start)
-        cid = orders.get_or_create_customer(conn, s["id"], f"tg:{chat}", name)["id"]
-        got = _address_given(conn, s, cid, text)
+        if s is None:
+            text_, kb_ = _shops(conn)
+        else:
+            cid = orders.get_or_create_customer(conn, s["id"], f"tg:{chat}", name)["id"]
+            got = _address_given(conn, s, cid, text)
+    if s is None:
+        messaging.telegram("sendMessage", chat_id=chat, text=text_, parse_mode="HTML", reply_markup=kb_)
+        return
     if got:
         messaging.telegram("sendMessage", chat_id=chat, text=got[0], parse_mode="HTML", reply_markup=got[1])
         return
