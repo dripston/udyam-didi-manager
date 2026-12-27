@@ -35,6 +35,7 @@ export const api = {
   overview: (sid) => req('GET', `${S(sid)}/overview`),
   game: (sid) => req('GET', `${S(sid)}/game`),
   briefing: (sid) => req('GET', `${S(sid)}/briefing`),
+  shopLinks: (sid) => req('GET', `${S(sid)}/shop-links`),
   callNow: (sid, kind = 'briefing') => req('POST', `${S(sid)}/call-now?kind=${kind}`),
   createSeller: (body) => req('POST', '/api/sellers', body),
   findSeller: (phone) => req('GET', `/api/sellers/find?phone=${encodeURIComponent(phone)}`),

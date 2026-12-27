@@ -345,9 +345,32 @@ function Pause({ seller }) {
   )
 }
 
+// Her own Telegram shop: one link customers open to order with buttons.
+function ShopLink({ sid }) {
+  const { t } = useI18n()
+  const links = useLoad(() => api.shopLinks(sid), [sid])
+  const [copied, setCopied] = useState(false)
+  const url = links?.telegram
+  if (!url) return null
+  const copy = async () => { try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500) } catch { /* no clipboard */ } }
+  const share = () => navigator.share ? navigator.share({ title: t('set.tg_title'), text: t('set.tg_share'), url }).catch(() => {}) : copy()
+  return (
+    <div className="box stack">
+      <div className="board-title">{t('set.tg_title')}</div>
+      <div className="tiny muted">{t('set.tg_help')}</div>
+      <code className="linkbox">{url}</code>
+      <div className="btns">
+        <Btn sm onClick={share}>{t('set.tg_share_btn')}</Btn>
+        <Btn sm kind="sec" onClick={copy}>{copied ? '✓' : t('set.tg_copy')}</Btn>
+        <a className="pbtn sec sm" href={url} target="_blank" rel="noreferrer">{t('set.tg_open')}</a>
+      </div>
+    </div>
+  )
+}
+
 export function Settings() {
   const { t } = useI18n()
-  const { setSid, lang, setLang, avatar, setAvatar } = usePrefs()
+  const { sid, setSid, lang, setLang, avatar, setAvatar } = usePrefs()
   const { overview } = useStore()
   const s = overview?.seller
   return (
@@ -361,7 +384,11 @@ export function Settings() {
         <div className="facepick">
           {SELLER_FACES.map((f, i) => <button key={f} aria-pressed={avatar === f} aria-label={t('grahak.face_n', { n: i + 1 })} onClick={() => setAvatar(f)}><Face name={f} /></button>)}
         </div>
-        <div className="btns"><Btn sm kind="sec" onClick={() => { setSid(''); window.location.hash = '#/welcome' }}>{t('set.switch_shop')}</Btn></div>
+        <div className="btns">
+          <a className="pbtn sm" href="#/demo">🛒 {t('hud.demo')}</a>
+          <Btn sm kind="sec" onClick={() => { setSid(''); window.location.hash = '#/welcome' }}>⏻ {t('hud.logout')}</Btn>
+        </div>
+        {sid && <ShopLink sid={sid} />}
         {s && <Pause seller={s} />}
       </div>
       {s && (

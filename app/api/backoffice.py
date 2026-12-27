@@ -121,6 +121,13 @@ def preview_briefing(sid: str):
     return guard(lambda c: briefing.compose(c, sid, mark_read=False))
 
 
+@router.get("/sellers/{sid}/shop-links")
+def shop_links(sid: str):
+    """Where customers can reach her shop: her own Telegram bot link."""
+    from ..services import telegram_shop
+    return guard(lambda c: {"telegram": telegram_shop.shop_link(orders.seller(c, sid)["id"])})
+
+
 @router.post("/sellers/{sid}/call-now")
 def call_now(sid: str, kind: str = "briefing"):
     return guard(lambda c: sarvam_calls.place_call(c, orders.seller(c, sid), kind, "requested from dashboard"))

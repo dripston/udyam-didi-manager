@@ -252,3 +252,25 @@ def test_telegram_home_delivery_asks_address_once(seeded, monkeypatch):
     with tx() as conn:
         o = row(conn.execute("SELECT o.* FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.phone='tg:888'"))
         assert o["delivery_mode"] == "delivery" and o["notes"] == "House 12, Temple Street, Rampur"
+
+
+def test_each_shop_has_its_own_telegram_link(seeded, monkeypatch):
+    from app import config
+    from app.services import messaging, telegram_shop
+    from app.db import tx, row, now_iso
+    calls = []
+    monkeypatch.setattr(config, "TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setattr(telegram_shop, "_bot_name", "Udyam_didi_bot")
+    monkeypatch.setattr(messaging, "telegram", lambda method, **p: calls.append((method, p)) or {"ok": True})
+    with tx() as conn:
+        conn.execute("INSERT INTO sellers (id, name, phone, language, created_at) VALUES ('meena-x', 'Meena', '+919000000077', 'Hindi', ?)", (now_iso(),))
+    H = {"X-Telegram-Bot-Api-Secret-Token": messaging.telegram_secret()}
+    say = lambda t: {"message": {"chat": {"id": 999, "type": "private"}, "text": t}}
+    with TestClient(app) as c:
+        assert c.get("/api/sellers/meena-x/shop-links").json()["telegram"] == "https://t.me/Udyam_didi_bot?start=meena-x"
+        c.post("/webhooks/telegram", headers=H, json=say("/start meena-x"))
+        assert "Meena" in calls[-1][1]["text"]
+        c.post("/webhooks/telegram", headers=H, json=say("hi"))           # remembered: still Meena's shop
+        assert "Meena" in calls[-1][1]["text"]
+    with tx() as conn:
+        assert row(conn.execute("SELECT seller_id FROM customers WHERE phone='tg:999'"))["seller_id"] == "meena-x"

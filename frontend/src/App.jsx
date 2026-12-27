@@ -16,14 +16,14 @@ function useHash() {
   return h
 }
 
-// #/welcome landing · #/start onboarding · #/demo demo · anything else: her app.
+// #/welcome landing · #/start onboarding · #/demo demo (for the shop on this device) · anything else: her app.
 // A device with no shop saved always gets the landing page.
 function Routed() {
-  const { lang, sid, sellers } = usePrefs()
+  const { lang, sid } = usePrefs()
   const hash = useHash()
   let page
   if (hash.startsWith('#/start')) page = <Onboarding />
-  else if (hash.startsWith('#/demo')) page = sellers?.some((s) => s.id === 'lakshmi') ? <Demo /> : <Landing />
+  else if (hash.startsWith('#/demo')) page = sid ? <Demo /> : <Landing />
   else if (hash.startsWith('#/welcome') || !sid) page = <Landing />
   else page = <SellerApp />
   return <I18nProvider lang={lang}>{page}</I18nProvider>

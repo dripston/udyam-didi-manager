@@ -324,5 +324,16 @@
  "land.u_3": "25 orders delivered, 5 customers come back",
  "land.u_5": "150 orders delivered + FSSAI licence",
  "land.map_sub": "No shortcuts. Her shop grows only with real orders, customers who come back, and money earned.",
- "land.langs": "Didi speaks your language"
+ "land.langs": "Didi speaks your language",
+ "hud.demo": "Demo",
+ "hud.logout": "Log out",
+ "hud.logout_q": "Log out of this shop on this phone? Your shop stays saved; open it again from the start page.",
+ "set.tg_title": "Your shop on Telegram",
+ "set.tg_help": "Send this link to customers. They tap it, then order with buttons: product, how many, pickup or delivery.",
+ "set.tg_share": "Order my homemade food here:",
+ "set.tg_share_btn": "Share link",
+ "set.tg_copy": "Copy",
+ "set.tg_open": "Open",
+ "demo.back": "My app",
+ "demo.tg": "Try it on a real phone: open"
 }

@@ -8,8 +8,12 @@ import { rupees } from '../lib/format'
 export function Hud() {
   const { t } = useI18n()
   const { overview, game } = useStore()
-  const { avatar } = usePrefs()
+  const { avatar, setSid } = usePrefs()
   const s = overview?.seller
+  const logout = () => {
+    if (!window.confirm(t('hud.logout_q'))) return
+    setSid(''); window.location.hash = '#/welcome'
+  }
   const lit = game ? game.streak.filter((d) => d.lit).length : 0
   const pct = game ? Math.round(game.progress * 100) : 0
   return (
@@ -23,6 +27,10 @@ export function Hud() {
         </div>
         <span className="counter" title={t('hud.streak')}><Sprite name="diya" w={24} />{lit}</span>
         <span className="counter" title={t('hud.week')}><Sprite name="coin" w={24} />{overview ? rupees(overview.earned_week).slice(1) : '-'}</span>
+        {!window.location.hash.startsWith('#/demo') && <>
+          <a className="hudbtn" href="#/demo" title={t('hud.demo')}>🛒<span>{t('hud.demo')}</span></a>
+          <button type="button" className="hudbtn" onClick={logout} title={t('hud.logout')}>⏻<span>{t('hud.logout')}</span></button>
+        </>}
       </div>
       <div className="xpbar">
         <span style={{ width: pct + '%' }} />

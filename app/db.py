@@ -132,6 +132,11 @@ CREATE TABLE IF NOT EXISTS messages (
     kind TEXT NOT NULL DEFAULT 'chat',
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tg_chats (
+    chat_id TEXT PRIMARY KEY,
+    seller_id TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS order_drafts (
     id INTEGER PRIMARY KEY,
     seller_id TEXT NOT NULL,

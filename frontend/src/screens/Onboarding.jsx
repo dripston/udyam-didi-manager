@@ -84,7 +84,7 @@ function Checklist({ state }) {
   )
 }
 
-function Talk({ seller, setState, onReady }) {
+function Talk({ seller, setState, onReady, autoCall }) {
   const { t, lang } = useI18n()
   const [mode, setMode] = useState(null)              // null | 'call' | 'here'
   const [callNote, setCallNote] = useState('')
@@ -116,6 +116,12 @@ function Talk({ seller, setState, onReady }) {
       if (r.status === 'pending' || r.status === 'failed') setCallNote(t('ob.call_off'))
     } catch { setCallNote(t('ob.call_off')) }
   }
+  // she just gave her number: Didi rings her at once, and the list below fills as she talks
+  const rang = useRef(false)
+  useEffect(() => {
+    if (autoCall && !rang.current) { rang.current = true; call() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoCall])
   const send = async (words) => {
     const said = (words ?? text).trim()
     if (!said) return
@@ -207,6 +213,7 @@ export default function Onboarding() {
   const [seller, setSeller] = useState(null)
   const [state, setState] = useState(null)
   const [ready, setReady] = useState(false)
+  const [fresh, setFresh] = useState(false)          // number just given on this page: ring her now
   // coming back to an unfinished setup on this device: continue where she left off
   useEffect(() => {
     if (!sid || seller) return
@@ -222,10 +229,10 @@ export default function Onboarding() {
         </ol>
       </header>
       <h1 className="land-h2">{t('ob.title' + step)}</h1>
-      {step === 1 && <AboutYou onDone={async (s) => { setSeller(s); setState(await api.setupState(s.id).catch(() => null)) }} />}
+      {step === 1 && <AboutYou onDone={async (s) => { setFresh(true); setSeller(s); setState(await api.setupState(s.id).catch(() => null)) }} />}
       {step === 2 && (
         <div className="ob-grid">
-          <Talk seller={seller} setState={setState} onReady={() => setReady(true)} />
+          <Talk seller={seller} setState={setState} onReady={() => setReady(true)} autoCall={fresh} />
           <Checklist state={state} />
         </div>
       )}

@@ -1,5 +1,8 @@
 """Telegram shop: customers order by tapping buttons, menu -> product -> how many -> confirm -> UPI.
 
+One bot serves every shop. Each seller shares her own link, t.me/<bot>?start=<seller id>; the chat is
+then tied to her shop (tg_chats) until the customer opens another shop's link.
+
 No language model runs on a tap, so every answer is instant and can't be misread. Only a typed
 question ("does it have garlic?", a message in Hindi) goes to Didi (customer_agent)."""
 import json
@@ -15,6 +18,40 @@ GREETING = re.compile(r"^\s*(/start|/menu|/orders|hi+|hello|hey|namaste|namaskar
                       r"हाय|नमस्ते|नमस्कार|मेनू)\b", re.I)
 
 
+_bot_name: str | None = None
+
+
+def bot_username() -> str | None:
+    global _bot_name
+    if _bot_name is None and config.TELEGRAM_BOT_TOKEN:
+        _bot_name = (messaging.telegram("getMe").get("result") or {}).get("username")
+    return _bot_name
+
+
+def shop_link(seller_id: str) -> str | None:
+    name = bot_username()
+    return f"https://t.me/{name}?start={seller_id}" if name else None
+
+
+def _shop(conn, chat, start: str | None = None) -> dict:
+    """The shop this chat is talking to: the link they opened, else the last one, else the default shop."""
+    sid = None
+    if start and row(conn.execute("SELECT id FROM sellers WHERE id=?", (start,))):
+        sid = start
+        conn.execute("INSERT INTO tg_chats (chat_id, seller_id, updated_at) VALUES (?,?,?) ON CONFLICT(chat_id) "
+                     "DO UPDATE SET seller_id=excluded.seller_id, updated_at=excluded.updated_at",
+                     (str(chat), sid, now_iso()))
+    if not sid:
+        r = row(conn.execute("SELECT seller_id FROM tg_chats t JOIN sellers s ON s.id=t.seller_id WHERE chat_id=?",
+                             (str(chat),)))
+        sid = r["seller_id"] if r else None
+    if not sid:
+        r = row(conn.execute("SELECT id FROM sellers WHERE id=?", (config.TELEGRAM_SELLER_ID,))) or \
+            row(conn.execute("SELECT id FROM sellers ORDER BY created_at LIMIT 1"))
+        sid = r["id"]
+    return orders.seller(conn, sid)
+
+
 def _btn(text: str, data: str) -> dict:
     return {"text": text, "callback_data": data}
 
@@ -25,8 +62,9 @@ def _kb(*rows_: list) -> dict:
 
 def _store(conn, cid: int, direction: str, text: str) -> None:
     """Keep the chat on her dashboard like any other customer conversation."""
+    sid = row(conn.execute("SELECT seller_id FROM customers WHERE id=?", (cid,)))["seller_id"]
     conn.execute("INSERT INTO messages (seller_id, customer_id, direction, text, status, kind, created_at) "
-                 "VALUES (?,?,?,?,?,?,?)", (config.TELEGRAM_SELLER_ID, cid, direction, text,
+                 "VALUES (?,?,?,?,?,?,?)", (sid, cid, direction, text,
                                             "received" if direction == "in" else "sent", "chat", now_iso()))
 
 
@@ -36,7 +74,8 @@ def _menu(conn, s: dict) -> tuple[str, dict | None]:
                 f"{date.fromisoformat(s['paused_until']):%d %b}.", _kb([_btn("📦 My orders", "my")]))
     items = [c for c in inventory.catalogue(conn, s["id"]) if c["packs_available"] > 0]
     if not items:
-        return "Namaste! 🙏 Everything is sold out right now. Please check again tomorrow.", \
+        return (f"Namaste! 🙏 This is <b>{escape(s['name'])}</b>'s shop. Everything is sold out right now. "
+                "Please check again tomorrow."), \
             _kb([_btn("📦 My orders", "my")])
     where = f" from {escape(s['village'])}" if s.get("village") else ""
     return (f"Namaste! 🙏 Welcome to <b>{escape(s['name'])}</b>'s homemade foods{where}.\n"
@@ -180,7 +219,7 @@ def on_button(cb: dict) -> None:
     new = data in ("menu", "my")
     kb = None
     with tx() as conn:
-        s = orders.seller(conn, config.TELEGRAM_SELLER_ID)
+        s = _shop(conn, chat)
         cid = orders.get_or_create_customer(conn, s["id"], f"tg:{chat}", name)["id"]
         try:
             kind, *args = data.split(":")
@@ -218,8 +257,9 @@ def on_button(cb: dict) -> None:
 
 def on_text(chat: int, text: str, name: str | None) -> None:
     """A typed message: an address we asked for, a greeting (opens the menu at once), else a question for Didi."""
+    start = text.split(maxsplit=1)[1].strip() if text.startswith("/start ") else None
     with tx() as conn:
-        s = orders.seller(conn, config.TELEGRAM_SELLER_ID)
+        s = _shop(conn, chat, start)
         cid = orders.get_or_create_customer(conn, s["id"], f"tg:{chat}", name)["id"]
         got = _address_given(conn, s, cid, text)
     if got:
@@ -227,17 +267,13 @@ def on_text(chat: int, text: str, name: str | None) -> None:
         return
     if text.startswith("/orders"):
         with tx() as conn:
-            s = orders.seller(conn, config.TELEGRAM_SELLER_ID)
-            cid = orders.get_or_create_customer(conn, s["id"], f"tg:{chat}", name)["id"]
             reply, kb = _my_orders(conn, s, cid), _kb([_btn("🛒 Order", "menu")])
     elif GREETING.match(text) and len(text.split()) <= 3:
         with tx() as conn:
-            s = orders.seller(conn, config.TELEGRAM_SELLER_ID)
-            cid = orders.get_or_create_customer(conn, s["id"], f"tg:{chat}", name)["id"]
             reply, kb = _menu(conn, s)
-            _store(conn, cid, "in", text)
+            _store(conn, cid, "in", text.split()[0])
     else:
         messaging.telegram("sendChatAction", chat_id=chat, action="typing")
-        customer_agent.handle_message(config.TELEGRAM_SELLER_ID, f"tg:{chat}", text, name)
+        customer_agent.handle_message(s["id"], f"tg:{chat}", text, name)
         return
     messaging.telegram("sendMessage", chat_id=chat, text=reply, parse_mode="HTML", reply_markup=kb or _kb())

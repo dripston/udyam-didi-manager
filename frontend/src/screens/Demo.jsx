@@ -26,6 +26,8 @@ export default function Demo() {
   const [busy, setBusy] = useState(false)
   const box = useRef(null)
   const seller = sellers?.find((s) => s.id === sid)
+  const [tg, setTg] = useState(null)
+  useEffect(() => { if (sid) api.shopLinks(sid).then((l) => setTg(l.telegram)).catch(() => {}) }, [sid])
 
   // The customer's side of the conversation, including notices the seller's actions send.
   useEffect(() => {
@@ -68,15 +70,17 @@ export default function Demo() {
     <div className="demo">
       <div style={{ minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <div className="row"><h1 className="grow">{t('demo.title')}</h1>
-          <Btn sm kind="sec" onClick={reset} disabled={busy}>{t('demo.reset')}</Btn></div>
+          <a className="pbtn sm" href="#/">◀ {t('demo.back')}</a>
+          {sid === 'lakshmi' && <Btn sm kind="sec" onClick={reset} disabled={busy}>{t('demo.reset')}</Btn>}</div>
         <div className="muted tiny">{t('demo.sub')}</div>
+        {tg && <div className="tiny" style={{ marginTop: 4 }}>📱 {t('demo.tg')} <a href={tg} target="_blank" rel="noreferrer">{tg.replace('https://', '')}</a></div>}
         <div className="row tiny" style={{ marginTop: 6 }}><b>{t('demo.as')}:</b>
           <div className="personas">
             {PERSONAS.map((p) => <button key={p.phone} className={who.phone === p.phone ? 'on' : ''} onClick={() => setWho(p)}><Face phone={p.phone} /><br />{p.name}</button>)}
           </div>
         </div>
         <div className="wa">
-          <div className="head"><Face name="lakshmi" /><div><b>{seller ? `${seller.name} Achar` : 'Udyam Didi'}</b><div className="tiny" style={{ opacity: 0.8 }}>WhatsApp · Didi</div></div></div>
+          <div className="head"><Face name="lakshmi" /><div><b>{seller ? seller.name : 'Udyam Didi'}</b><div className="tiny" style={{ opacity: 0.8 }}>WhatsApp · Didi</div></div></div>
           <div className="msgs" ref={box}>
             {/* customer's phone: their messages on the right, the shop's on the left */}
             {msgs.map((m) => (
