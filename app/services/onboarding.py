@@ -116,16 +116,28 @@ def opening(seller: dict) -> str:
     return _say(OPENING.format(name=seller["name"]) + QUESTIONS["products"], seller)
 
 
-def _extract(step: str, history: list[dict]) -> dict:
+FIX = {"answers_question": {"type": "boolean", "description": "false if her words do not answer Didi's question "
+                             "(she is correcting an earlier answer, or talking about something else)"},
+       "fix_upi_id": {"type": "string", "description": "only if she is correcting her saved UPI id: the full corrected "
+                      "id, built from the saved one and her correction ('it is double A N' turns rehan@x into rehaan@x)"}}
+
+
+def _extract(step: str, history: list[dict], saved_upi: str | None, followup: bool) -> dict:
     """One fast, forced call: the answer to the current question, in a fixed shape."""
     tool = "products" if step == "more" else step
     desc, params = EXTRACT[tool]
-    last_q = QUESTIONS[step]               # the plain question: Didi's "noted papad ..." must not be re-read as new
+    if tool != "products":
+        params = {**params, "properties": {**params["properties"], **FIX}, "required": ["answers_question", "value"]}
+        params["properties"]["value"] = {**params["properties"]["value"],
+                                         "description": "her answer to Didi's question, in her words; empty if she did not answer it"}
     mine = [h["text"][:300] for h in history if h["role"] == "seller"]
-    mine = mine[-3:] if step == "products" else mine[-2:] if step == "more" else mine[-1:]   # a product can take two answers
-    recent = f"Didi asked: {last_q[:300]}\n" + "\n".join(f"Seller: {t}" for t in mine)
+    mine = mine[-3:] if step == "products" else mine[-2:] if followup else mine[-1:]
+    recent = (f"Already saved: UPI id = {saved_upi or 'not yet'}\n"
+              f"Didi asked: {QUESTIONS[step]}\n"     # the plain question: Didi's "noted ..." must not be re-read
+              + "\n".join(f"Seller: {t}" for t in mine))
     msg = llm.chat([{"role": "system", "content": "You read a home-food seller's answers while her shop is set up. "
-                                                   "Put what she said into the tool. Use only what she said."},
+                                                   "Put what she said into the tool. Use only what she said; never "
+                                                   "copy words from Didi's question."},
                     {"role": "user", "content": recent}],
                    tools=[{"type": "function", "function": {"name": tool, "description": desc, "parameters": params}}],
                    tool_choice={"type": "function", "function": {"name": tool}},
@@ -145,15 +157,73 @@ def _heard(value, text: str) -> bool:
     return bool(digits) and digits in re.sub(r"[^0-9 ]", " ", text).replace(" ", "")
 
 
+NUMBER_WORDS = re.compile(r"\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|ek|do|teen|char|paanch|chhe|"
+                          r"saat|aath|nau|das|gyarah|half|saade|sawa)\b", re.I)
+
+
+UPI_STOP = {"is", "my", "id", "upi", "its", "it", "the", "number", "no", "mera", "meri", "hai", "and", "payments", "pay"}
+
+
+def spoken_upi(text: str, loose: bool = False) -> str | None:
+    """A UPI id from how people say it: 'R E H double A N at the rate Canara' -> rehaan@canara.
+    loose: a bare 'at' also means @ (only when she was asked for her UPI id or says 'UPI')."""
+    m = UPI_RE.search(text)
+    if m:
+        return m.group(0).lower()
+    t = f" {text.lower()} ".replace("'", "").replace("\u2019", "")
+    t = re.sub(r"\bat\s*(the\s*)?rate(\s*of)?\b", " @ ", t)
+    t = re.sub(r"@\s*ok\s+([a-z]+)", r"@ok\1", t)                  # "ok axis" -> okaxis
+    if loose:
+        t = re.sub(r"\bat\b", " @ ", t)
+    t = re.sub(r"\bdot\b", " . ", t)
+    t = re.sub(r"\bunderscore\b", " _ ", t)
+    toks = re.findall(r"[a-z0-9]+|[@._-]", t)
+    out, i = "", 0
+    prev_letter = False
+    while i < len(toks):
+        w = toks[i]
+        if w in ("double", "triple") and i + 1 < len(toks) and len(toks[i + 1]) == 1:
+            w, i = toks[i + 1] * (2 if w == "double" else 3), i + 1
+            letter = True
+        else:
+            letter = len(w) == 1 and w.isalnum()
+        sym = w in "@._-"
+        glue = not out or sym or out.endswith(("@", ".", "_", "-")) or (letter and prev_letter)
+        out += w if glue else " " + w
+        prev_letter = letter
+        i += 1
+    m = re.search(r"(?:([a-z]+) )?([a-z0-9._-]{2,})@([a-z][a-z0-9]{1,})", out)
+    if not m:
+        return None
+    word, local = m.group(1), m.group(2)
+    if word and local.isdigit() and word not in UPI_STOP:   # "ram 123 at ybl" -> ram123
+        local = word + local
+    return f"{local}@{m.group(3)}"
+
+
+def _grams(pack: str) -> int | None:
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(kg|kilo|kgs|g|gm|gms|gram|grams|ml|l|litre|liter)?\b", pack.lower())
+    if not m:
+        return None
+    n = float(m.group(1))
+    return round(n * 1000 if m.group(2) in ("kg", "kilo", "kgs", "l", "litre", "liter") else n)
+
+
 def turn(conn, seller: dict, history: list[dict]) -> dict:
     """history: [{"role": "didi"|"seller", "text": ...}] -> Didi's next line, what was saved, done?"""
     sid = seller["id"]
     execute = _executor(sid, allowed={"add_product", "update_profile"})
     said = next((h["text"] for h in reversed(history) if h["role"] == "seller"), "")
+    last_didi = next((h["text"] for h in reversed(history) if h["role"] == "didi"), "")
     mine = [h["text"] for h in history if h["role"] == "seller"]
     first = next_step(conn, sid)
-    heard = " ".join(mine[-3:] if first == "products" else mine[-2:] if first == "more" else mine[-1:])
-    saved, lines, ask = [], [], None
+    # after "anything else?" only her latest answer counts; after a follow-up ("how many days?") the one before too
+    followup = first == "more" and not last_didi.strip().endswith(_say(QUESTIONS["more"], seller).strip())
+    heard = " ".join(mine[-3:] if first == "products" else mine[-2:] if followup else mine[-1:])
+    saved, lines, ask, fixed = [], [], None, False
+
+    def upi_now():
+        return checklist(conn, sid)["seller"]["upi_id"]
 
     def save(tool, args, line=None):
         r = execute(tool, args)
@@ -161,27 +231,44 @@ def turn(conn, seller: dict, history: list[dict]) -> dict:
         lines.append((line or r.get("say", "")) if r.get("ok") else r.get("say", "That did not work."))
         return r.get("ok")
 
-    # a UPI id said at any point is never lost
-    m = UPI_RE.search(said)
-    if m and not checklist(conn, sid)["seller"]["upi_id"]:
-        save("update_profile", {"field": "upi_id", "value": m.group(0)}, NOTED["upi_id"].format(v=m.group(0)))
+    def set_upi(value):
+        nonlocal fixed
+        old = upi_now()
+        if value == old:
+            lines.append(f"Yes, your UPI id is {value}.")       # she said it again: confirm, don't say "sorry"
+            return False
+        fixed = bool(old) and first != "upi_id"
+        verb = "corrected" if old else "noted"
+        return save("update_profile", {"field": "upi_id", "value": value}, f"I have {verb} your UPI id: {value}.")
 
-    if saved and next_step(conn, sid) == "more":
+    # a UPI id said at any point (a new one or a correction) is read in code, spelled letters and all
+    upi = spoken_upi(said, loose=first == "upi_id" or "upi" in said.lower())
+    if upi and set_upi(upi) and first == "more":
         _set_flag(conn, sid, "products_done")            # she moved on to her UPI id: no more products
-    step = None if saved else next_step(conn, sid)     # her answer was the UPI id: nothing else to read in it
+    step = None if upi else first
+
     def answer(step) -> bool:
         """Read and save her answer to `step`. False when nothing matched, i.e. she skipped ahead."""
         nonlocal ask
         try:
-            got = _extract(step, history)
+            got = _extract(step, history, upi_now(), followup)
         except llm.LLMError as e:
             log.error("setup extract failed: %s", e)
             got = {}
+        fix = (got.get("fix_upi_id") or "").strip().lower().replace(" ", "")
+        old_upi = upi_now() or ""
+        if (fix and UPI_RE.fullmatch(fix) and old_upi and fix.split("@")[1] == old_upi.split("@")[1]
+                and (fix != old_upi or got.get("answers_question") is False)):   # a correction keeps the bank she gave
+            set_upi(fix)
+            return True                                    # she was correcting, not answering: ask again below
+        if got.get("answers_question") is False:
+            return True                                    # a correction or a side remark: ask again below
         if step in ("products", "more"):
-            have = {(round(float(p["price"])), p["label"].replace(" ", "").lower()) for p in checklist(conn, sid)["steps"][2]["value"]}
+            have = {(p["name"].lower(), _grams(p["label"]), round(float(p["price"])))
+                    for p in checklist(conn, sid)["steps"][2]["value"]}
             for it in got.get("items") or []:
                 name, pack, price = (it.get("product") or "").strip(), (it.get("pack") or "").strip(), it.get("price")
-                if not name or PLACEHOLDER.search(name):           # "also 500 gram for 55": the product she just named
+                if not name or PLACEHOLDER.search(name) or re.search(r"\d", name):           # "also 500 gram for 55": the product she just named
                     last = conn.execute("SELECT name FROM products WHERE seller_id=? ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
                     name = last[0] if last else ""
                 if not name or (step == "more" and got.get("no_more") and not (pack and price)):
@@ -194,26 +281,43 @@ def turn(conn, seller: dict, history: list[dict]) -> dict:
                 if not pack or not _heard(pack, heard) or not price or not _heard(price, heard):
                     ask = f"For {name}, tell me the pack size and its price."
                     continue
+                if (name.lower(), _grams(pack), round(float(price))) in have:
+                    continue                                       # already saved earlier ("250g" = "250 grams")
                 if not it.get("shelf_life_days"):
+                    if got.get("no_more"):
+                        continue                                   # "that's all": drop the half-told pack
                     ask = f"How many days does {name} stay good?"
                     continue
-                if (round(float(price)), pack.replace(" ", "").lower()) in have:
-                    continue                                       # already saved earlier
-                qty = it.get("pack_qty") or 0
+                qty = it.get("pack_qty") or (_grams(pack) or 0) / 1000
                 save("add_product", {"product": name, "pack": pack, "pack_qty": qty, "price": price,
                                      "min_price": it.get("min_price") or price, "shelf_life_days": it["shelf_life_days"]},
                      f"I have noted {name}, {pack}, {price:g} rupees.")
             if step == "more" and got.get("no_more") and not any(x["ok"] for x in saved) and not ask:
                 _set_flag(conn, sid, "products_done")
-        elif step == "fssai_number":
-            if got.get("has_none"):
+            return bool(got.get("items") or got.get("no_more"))
+        value = (got.get("value") or "").strip()
+        if step == "fssai_number":
+            if got.get("has_none") or (got.get("answers_question") and not re.search(r"\d{6}", value)):
                 _set_flag(conn, sid, "fssai_none")
                 lines.append("That is fine, I will remind you later.")
-            elif got.get("value"):
-                save("update_profile", {"field": "fssai_number", "value": got["value"]}, NOTED["fssai_number"])
-        elif got.get("value") and not (step == "upi_id" and saved):
-            save("update_profile", {"field": step, "value": got["value"]}, NOTED[step].format(v=got["value"]))
-        return bool(got.get("items") or got.get("no_more") or got.get("value") or got.get("has_none"))
+            elif (num := re.search(r"\d{10,}", value.replace(" ", ""))) and _heard(num.group(0), said):
+                save("update_profile", {"field": "fssai_number", "value": num.group(0)}, NOTED["fssai_number"])
+            return True
+        if step == "upi_id":                               # spoken forms were already tried in code above
+            if value and UPI_RE.fullmatch(value.lower()):
+                set_upi(value.lower())
+            elif value:
+                ask = "A UPI id looks like name@bank. " + QUESTIONS["upi_id"].split("?")[0] + "?"
+            return bool(value)
+        if step == "call_time":
+            if not value or not (re.search(r"\d", said) or NUMBER_WORDS.search(said)):
+                return False                               # no time in her words (never take it from the question)
+            if save("update_profile", {"field": "call_time", "value": value}, "call_time"):
+                lines[-1] = NOTED["call_time"].format(v=checklist(conn, sid)["seller"]["call_time"])
+            return True
+        if value:                                          # delivery_note
+            save("update_profile", {"field": step, "value": value}, NOTED[step].format(v=value))
+        return bool(value)
 
     for _ in range(2):            # "anything else?" left unanswered + the question she skipped ahead to
         if not step or answer(step) or step != "more":
@@ -226,8 +330,12 @@ def turn(conn, seller: dict, history: list[dict]) -> dict:
         pass
     elif nxt is None:
         ask = DONE_SAY.format(name=seller["name"])
-    elif nxt == step and not any(s["ok"] for s in saved):
-        ask = ("Sorry, I did not catch that. " if not lines else "") + QUESTIONS[nxt]
+    elif nxt == first and not any(s["ok"] for s in saved) and not fixed and not lines:
+        spelling = re.search(r"\b(double|triple)\b|\b[a-z]\s+[a-z]\b", said.lower())
+        if spelling and upi_now():                      # spelling something out again: read her UPI id back
+            ask = f"Your UPI id is {upi_now()}. If that is wrong, say the full id again. " + QUESTIONS[nxt]
+        else:
+            ask = "Sorry, I did not catch that. " + QUESTIONS[nxt]
     else:
         ask = QUESTIONS[nxt]
     # the question is translated on its own so it comes from the cache; only the "noted ..." part is new

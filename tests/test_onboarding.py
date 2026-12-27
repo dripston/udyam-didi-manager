@@ -38,7 +38,6 @@ def test_setup_walks_every_step_through_the_real_tools(seeded, monkeypatch):
     chat, asked = _fake_extract([
         {"items": [{"product": "Lime Pickle", "pack": "250g", "pack_qty": 0.25, "price": 90, "shelf_life_days": 120}]},
         {"items": [], "no_more": True},
-        {"value": "sita@upi"},
         {"value": "Pickup only"},
         {"value": "6:30"},
         {"has_none": True},
@@ -53,7 +52,7 @@ def test_setup_walks_every_step_through_the_real_tools(seeded, monkeypatch):
             h.append({"role": "seller", "text": text})
             r = c.post(f"/api/sellers/{sid}/setup/turn", json={"history": h}).json()
             h.append({"role": "didi", "text": r["say"]})
-        assert asked == ["products", "products", "upi_id", "delivery_note", "call_time", "fssai_number"]
+        assert asked == ["products", "products", "delivery_note", "call_time", "fssai_number"]   # "sita at upi" is read in code
         assert r["done"] is True and r["state"]["ready"] is True
         assert r["state"]["seller"]["call_time"] == "06:30" and r["state"]["seller"]["upi_id"] == "sita@upi"
 
@@ -117,3 +116,13 @@ def test_voice_turn_in_one_request(seeded, monkeypatch):
         assert r["heard"] == "my upi is gita@okaxis"
         assert r["state"]["seller"]["upi_id"] == "gita@okaxis"
         assert r["audio"]                                  # base64 of Didi's voice
+
+
+def test_spoken_upi_ids_are_read_in_code():
+    from app.services.onboarding import spoken_upi as u
+    assert u("R E H double A N at the rate Canara") == "rehaan@canara"
+    assert u("Hey, I said for UPI payments it's R E H double A N at the rate Canara, not pickup", True) == "rehaan@canara"
+    assert u("sita dot p at the rate ok axis") == "sita.p@okaxis"
+    assert u("ram 123 at ybl", True) == "ram123@ybl"
+    assert u("my number is 9876543210 at ybl", True) == "9876543210@ybl"
+    assert u("I deliver at home") is None and u("pickup at home", False) is None
