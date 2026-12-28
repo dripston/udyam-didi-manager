@@ -11,7 +11,7 @@ from datetime import date, timedelta
 from html import escape
 
 from .. import config
-from ..db import now, now_iso, row, rows, tx
+from ..db import log_event, now, now_iso, row, rows, tx
 from . import BusinessRuleError, NeedsSellerApproval, customer_agent, inventory, messaging, orders
 
 GREETING = re.compile(r"^\s*(/start|/menu|/orders|hi+|hello|hey|namaste|namaskar|menu|order|start|"
@@ -110,13 +110,13 @@ def _sku(conn, s: dict, sku_id: int) -> dict:
 def _product(conn, s: dict, sku_id: int) -> tuple[str, dict]:
     sk = _sku(conn, s, sku_id)
     have = inventory.packs_available(conn, sk)
-    top = min(6, s["bulk_order_limit_packs"] or 6)
+    top = max(1, min(12, s["bulk_order_limit_packs"] or 12))   # bigger orders: type it, she approves
     nums = [_btn(str(n), f"q:{sku_id}:{n}") for n in range(1, top + 1)]
     ready = (f"{have} ready now; more is made fresh in {config.MAKE_DAYS} days." if have
              else f"Made fresh for you: ready in {config.MAKE_DAYS} days.")
     return (f"<b>{escape(sk['product_name'])} {escape(sk['label'])}</b> · ₹{sk['price']:g} each\n"
-            f"{ready} How many packs?",
-            _kb(nums[:3], nums[3:], [_btn("⬅ Back", "back")]))
+            f"{ready} How many packs?\n<i>Need more than {top}? Just type it, like \"20 packs\".</i>",
+            _kb(*[nums[i:i + 4] for i in range(0, len(nums), 4)], [_btn("⬅ Back", "back")]))
 
 
 def _offers_delivery(s: dict) -> bool:
@@ -214,6 +214,25 @@ def _paid(conn, s: dict, cid: int, oid: int) -> str:
             "She will check her UPI app, and you will get a message right here the moment she confirms it.")
 
 
+FEEDBACK = {3: "loved it", 2: "said it was OK", 1: "said something was wrong"}
+
+
+def _feedback(conn, s: dict, cid: int, oid: int, score: int) -> tuple[str, dict | None]:
+    """A tap on the buttons sent with "your order is delivered"."""
+    o = row(conn.execute("SELECT id FROM orders WHERE id=? AND seller_id=? AND customer_id=?", (oid, s["id"], cid)))
+    if not o or score not in FEEDBACK:
+        raise BusinessRuleError("That order was not found.")
+    cust = row(conn.execute("SELECT name, phone FROM customers WHERE id=?", (cid,)))
+    who = cust["name"] or "A customer"
+    log_event(conn, s["id"], "feedback", f"{who} {FEEDBACK[score]} (order {oid}, {score}/3).")
+    if score == 1:
+        return ("Sorry about that 🙏 Please type what went wrong and send it. "
+                f"{escape(s['name'])} will see it, and if anyone felt unwell after eating, we act on it at once.",
+                _kb([_btn("🛒 Back to menu", "menu")]))
+    return ("Thank you! 🙏 I'll tell " + escape(s["name"]) + ". It means a lot to her.",
+            _kb([_btn("🛒 Order again", "menu")]))
+
+
 def _my_orders(conn, s: dict, cid: int) -> str:
     os_ = rows(conn.execute("SELECT id, status, due_date, total, payment_status FROM orders "
                             "WHERE seller_id=? AND customer_id=? ORDER BY id DESC LIMIT 5", (s["id"], cid)))
@@ -268,6 +287,8 @@ def on_button(cb: dict) -> None:
                 text, kb = _confirm(conn, s, cid, *nums, mode="delivery")
             elif kind == "paid":
                 text, new = _paid(conn, s, cid, *nums), True
+            elif kind == "fb":
+                (text, kb), new = _feedback(conn, s, cid, *nums), True
             else:
                 return
         except BusinessRuleError as e:

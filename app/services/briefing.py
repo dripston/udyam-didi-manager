@@ -87,6 +87,13 @@ def compose(conn, seller_id: str, mark_read: bool = True) -> dict:
         say.append("On hold: " + ", ".join(f"{h['product']} batch {h['code']}" for h in held) + ".")
 
     say.append(f"Yesterday {_rupees(yesterday)} came in. This week {_rupees(week)}.")
+    since = (t - timedelta(days=1)).isoformat()
+    fb = rows(conn.execute("SELECT text FROM events WHERE seller_id=? AND kind='feedback' AND created_at>=? "
+                           "ORDER BY id", (seller_id, since)))
+    if fb:
+        loved = sum("loved it" in f["text"] for f in fb)
+        say.append(f"Customer feedback: {len(fb)} customer{'s' if len(fb) > 1 else ''} rated their order"
+                   + (f", {loved} loved it" if loved else "") + ". " + " ".join(f["text"] for f in fb[-3:]))
     if dues:
         total_due = sum(d["total"] for d in dues)
         say.append(f"{len(dues)} payment{'s' if len(dues) > 1 else ''} pending, {_rupees(total_due)} in all.")

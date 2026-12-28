@@ -71,9 +71,10 @@ def telegram(method: str, **payload) -> dict:
         return {"ok": False}
 
 
-def _send_telegram(chat: str, text: str) -> str:
+def _send_telegram(chat: str, text: str, buttons: list | None = None) -> str:
+    rows_ = buttons or [[{"text": "🛒 Order with buttons", "callback_data": "menu"}]]
     r = telegram("sendMessage", chat_id=chat.removeprefix("tg:"), text=text[:4096],
-                 reply_markup={"inline_keyboard": [[{"text": "🛒 Order with buttons", "callback_data": "menu"}]]})
+                 reply_markup={"inline_keyboard": rows_})
     if r.get("ok"):
         return "sent"
     log.warning("Telegram send failed: %s", r.get("description"))
@@ -124,15 +125,17 @@ def record_incoming(conn, seller_id: str, customer_id: int, text: str) -> int:
         "VALUES (?,?,?,?,?,?,?)", (seller_id, customer_id, "in", text, "received", "chat", now_iso())).lastrowid
 
 
-def send(conn, seller_id: str, customer_id: int, text: str, kind: str = "chat") -> str:
-    """Send (or simulate) a message to a customer and store it. Returns the status."""
+def send(conn, seller_id: str, customer_id: int, text: str, kind: str = "chat",
+         buttons: list | None = None) -> str:
+    """Send (or simulate) a message to a customer and store it. Returns the status.
+    `buttons` (Telegram inline keyboard rows) replace the default "Order" button on Telegram."""
     cust = row(conn.execute("SELECT phone, language FROM customers WHERE id=?", (customer_id,)))
     if cust and kind != "chat":       # notices written by the system in English
         text = translate(text, cust["language"])
     if not cust or cust["phone"].startswith("walkin:"):
         status = "no_phone"          # walk-in customer: she tells them herself
     elif cust["phone"].startswith("tg:"):
-        status = _send_telegram(cust["phone"], text) if config.TELEGRAM_BOT_TOKEN else "simulated"
+        status = _send_telegram(cust["phone"], text, buttons) if config.TELEGRAM_BOT_TOKEN else "simulated"
     elif whatsapp_enabled():
         status = _send_whatsapp(cust["phone"], text)
     else:

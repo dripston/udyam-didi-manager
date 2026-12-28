@@ -271,7 +271,10 @@ def update_order(conn, seller_id: str, order: dict, action: str, days: int | Non
         _touch(conn, oid, status="delivered")
         messaging.send(conn, seller_id, cid,
                        f"Thank you {name}! Order {oid} is delivered. Enjoy, and tell us how you liked it.",
-                       kind="update")
+                       kind="update", buttons=[
+                           [{"text": "😋 Loved it", "callback_data": f"fb:{oid}:3"},
+                            {"text": "🙂 It was OK", "callback_data": f"fb:{oid}:2"}],
+                           [{"text": "😟 Something was wrong", "callback_data": f"fb:{oid}:1"}]])
         return f"Order {oid} marked delivered."
     if action == "payment_received":
         _touch(conn, oid, payment_status="paid", paid_at=now_iso())
