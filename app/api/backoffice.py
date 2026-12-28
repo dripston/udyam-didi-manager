@@ -110,7 +110,8 @@ def overview(sid: str):
             "pending_payments": orders.pending_payments(conn, sid),
             "orders_by_status": status,
             "to_pack": orders.to_pack(conn, sid),
-            "stock": [inventory.stock_plan(conn, p) for p in inventory.products(conn, sid)],
+            "stock": _with_packs(conn, [{**inventory.stock_plan(conn, p), "product_id": p["id"]}
+                                        for p in inventory.products(conn, sid)], "available"),
             "expiring": inventory.expiring_soon(conn, sid),
             "open_issues": safety.open_issues(conn, sid),
             "customers": conn.execute("SELECT COUNT(*) FROM customers WHERE seller_id=?", (sid,)).fetchone()[0],
@@ -170,13 +171,22 @@ def add_batch(sid: str, body: NewBatch):
                                                today() - timedelta(days=body.made_days_ago)))
 
 
+def _with_packs(conn, items: list[dict], qty_key: str) -> list[dict]:
+    """Add how many of her main pack the amount makes: she and her customers count in packets."""
+    for it in items:
+        pk = inventory.main_pack(conn, it["product_id"]) if it.get("product_id") else None
+        it["pack_label"] = pk["label"] if pk else None
+        it["packs"] = int((it[qty_key] or 0) / pk["qty"] + 1e-9) if pk and pk["qty"] > 0 else None
+    return items
+
+
 @router.get("/sellers/{sid}/batches")
 def batches(sid: str):
-    return guard(lambda c: rows(c.execute(
+    return guard(lambda c: _with_packs(c, rows(c.execute(
         "SELECT b.*, p.name AS product, p.unit, (SELECT COUNT(DISTINCT o.customer_id) FROM allocations a "
         "JOIN order_items i ON i.id=a.order_item_id JOIN orders o ON o.id=i.order_id WHERE a.batch_id=b.id "
         "AND o.status!='cancelled') AS customers FROM batches b JOIN products p ON p.id=b.product_id "
-        "WHERE p.seller_id=? ORDER BY b.made_on DESC", (sid,))))
+        "WHERE p.seller_id=? ORDER BY b.made_on DESC, b.id DESC", (sid,))), "qty_left"))
 
 
 class StockCount(BaseModel):

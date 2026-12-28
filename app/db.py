@@ -255,6 +255,7 @@ def tx():
 MIGRATIONS = [
     "ALTER TABLE customers ADD COLUMN face TEXT",     # portrait the seller picked for this customer
     "ALTER TABLE order_items ADD COLUMN to_make_qty REAL NOT NULL DEFAULT 0",  # ordered beyond stock: still to cook
+    "ALTER TABLE batches ADD COLUMN created_at TEXT",   # when it was recorded (a correction must be the latest one)
 ]
 
 

@@ -103,6 +103,8 @@
  "maal.who_got": "Who got this batch",
  "maal.nobody": "Nobody has bought from this batch yet.",
  "maal.expiring": "Old soon: use or sell first",
+ "maal.packs_short": "{n} pk",
+ "maal.packs_of": "{n} packs of {pack}",
  "paise.week": "Last 7 days",
  "paise.month": "This month",
  "paise.chart": "Money received each day (last 14 days)",

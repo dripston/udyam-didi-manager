@@ -85,7 +85,14 @@ def ask(body: Ask):
 class RecordBatch(Base):
     product: str
     quantity: float | str
+    unit: str | None = None            # "packets", "kg", "grams": she may say it either way
     made_days_ago: int | str | None = 0
+    correction: bool | str | None = False   # she says the amount just recorded was wrong
+    separate: bool | str | None = False     # she confirmed this is a second, separate batch
+
+
+def _yes(v) -> bool:
+    return v is True or str(v).strip().lower() in ("true", "yes", "1")
 
 
 @router.post("/record-batch")
@@ -94,10 +101,30 @@ def record_batch(body: RecordBatch):
         qty = _num(body.quantity)
         if qty is None:
             raise BusinessRuleError("How much did she make? Say the quantity.")
-        made = today() - timedelta(days=int(_num(body.made_days_ago) or 0))
-        b = inventory.add_batch(conn, body.seller_id, body.product, float(qty), made)
-        msg = (f"Recorded batch {b['code']}: {b['qty']:g} {b['unit']} of {b['product']}, "
-               f"best before {b['best_before']}. It is now on sale.")
+        p = inventory.find_product(conn, body.seller_id, body.product)
+        amount = inventory.to_product_units(conn, p, float(qty), body.unit)
+        packs = inventory.in_packs(conn, p["id"], amount)
+        said = f"{amount:g} {p['unit']}" + (f" ({packs})" if packs else "")
+        if _yes(body.correction):
+            b = inventory.correct_batch(conn, body.seller_id, p["name"], amount)
+            msg = (f"Corrected batch {b['code']} from {b['before']:g} to {said} of {b['product']}. "
+                   "No new batch was added. Total stock is now "
+                   f"{inventory.available_qty(conn, p['id']):g} {p['unit']}.")
+        else:
+            last = inventory.recent_batch(conn, p["id"])
+            if last and not _yes(body.separate):
+                # A second batch of the same thing minutes later is almost always a correction.
+                # The code refuses to guess: the agent must ask her and call again.
+                raise BusinessRuleError(
+                    f"Nothing saved yet. A batch of {last['qty_made']:g} {p['unit']} of {p['name']} was recorded "
+                    f"a few minutes ago ({last['code']}). Ask her: is {said} a correction of that amount, "
+                    "or a second, separate batch? Then call record_batch again with correction=true or "
+                    "separate=true.")
+            made = today() - timedelta(days=int(_num(body.made_days_ago) or 0))
+            b = inventory.add_batch(conn, body.seller_id, p["name"], amount, made)
+            msg = (f"Recorded batch {b['code']}: {said} of {b['product']}, "
+                   f"best before {b['best_before']}. It is now on sale. If she says this amount is wrong, "
+                   "call record_batch again with correction=true; never record a second batch to fix it.")
         if b["filled_orders"]:
             msg += (" It first went to the orders that were waiting for it: order"
                     f"{'s' if len(b['filled_orders']) > 1 else ''} {', '.join(map(str, b['filled_orders']))} "

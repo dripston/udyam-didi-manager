@@ -46,7 +46,10 @@ TOOLS = [
     _fn("ask", "Answer one question she asks, e.g. how much stock is left, what she earned, today's orders. "
         "topic: earnings_today | earnings_week | earnings_month | pending_payments | stock | orders_today | best_sellers | issues.",
         {"topic": S, "product": S}, ["topic"]),
-    _fn("record_batch", "She made a new batch of a product.", {"product": S, "quantity": N, "made_days_ago": N}, ["product", "quantity"]),
+    _fn("record_batch", "She made a new batch of a product. She may say packets or kilos: pass the unit she said. "
+        "If she says the amount just recorded is wrong, set correction=true (never add a second batch to fix it).",
+        {"product": S, "quantity": N, "unit": S, "made_days_ago": N, "correction": {"type": "boolean"},
+         "separate": {"type": "boolean"}}, ["product", "quantity"]),
     _fn("stock_count", "She TELLS you a number she counted (e.g. 'only 2 kg papad left'). Not for questions about stock.",
         {"product": S, "quantity": N}, ["product", "quantity"]),
     _fn("update_order", "Change an order. action: packed | delivered | delay | cancel | payment_received. Identify it by order number or customer name.",

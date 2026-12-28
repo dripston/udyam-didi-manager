@@ -61,7 +61,8 @@ export default function Maal() {
             style={expiring.has(b.code) ? { outline: '3px dashed var(--haldi)', outlineOffset: -8 } : undefined}>
             <span className="code">{b.code}</span>
             <Sprite name={productSprite(b.product)} w={48} />
-            <span className="qty">{b.status === 'hold' ? 'HOLD' : qty(b.qty_left) + b.unit}</span>
+            {b.status !== 'hold' && b.packs != null && <span className="kg">{qty(b.qty_left)}{b.unit}</span>}
+            <span className="qty">{b.status === 'hold' ? 'HOLD' : b.packs != null ? t('maal.packs_short', { n: b.packs }) : qty(b.qty_left) + b.unit}</span>
           </div>
         ) : <div key={'e' + i} className="slot empty" style={{ cursor: 'default' }} />)}
       </div>
@@ -84,6 +85,7 @@ export default function Maal() {
             </div>
             <div className="tiny muted" style={{ marginLeft: 50 }}>
               <Num style={{ fontSize: 18 }}>{qty(p.available)} {p.unit}</Num>
+              {p.packs != null && <> · <Num style={{ fontSize: 18 }}>{t('maal.packs_of', { n: p.packs, pack: p.pack_label })}</Num></>}
               {p.make_by && <> · <b style={{ color: 'var(--amchur-text)' }}>{t('maal.make_by', { date: shortDate(p.make_by) })}</b></>}
             </div>
           </div>

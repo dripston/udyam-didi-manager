@@ -5,11 +5,12 @@ Stock lives in batches, measured in the product's unit (usually kg). A pack (SKU
 and every allocation is recorded, which is what makes batch recalls possible.
 """
 import difflib
+import re
 import math
 from datetime import date, timedelta
 
 from .. import config
-from ..db import log_event, row, rows, today
+from ..db import log_event, now, now_iso, row, rows, today
 from . import BusinessRuleError
 
 
@@ -98,14 +99,71 @@ def add_batch(conn, seller_id: str, product_name: str, qty: float,
     best_before = made_on + timedelta(days=p["shelf_life_days"])
     code = batch_code(conn, p, made_on)
     cur = conn.execute(
-        "INSERT INTO batches (product_id, code, made_on, best_before, qty_made, qty_left) "
-        "VALUES (?,?,?,?,?,?)",
-        (p["id"], code, made_on.isoformat(), best_before.isoformat(), qty, qty))
+        "INSERT INTO batches (product_id, code, made_on, best_before, qty_made, qty_left, created_at) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (p["id"], code, made_on.isoformat(), best_before.isoformat(), qty, qty, now_iso()))
     log_event(conn, seller_id, "batch", f"New batch {code}: {qty:g} {p['unit']} of {p['name']}, "
                                         f"best before {best_before:%d %b}.")
     filled = fill_waiting(conn, p["id"])
     return {"id": cur.lastrowid, "code": code, "product": p["name"], "qty": qty,
             "unit": p["unit"], "best_before": best_before.isoformat(), "filled_orders": filled}
+
+
+PACK_WORDS = re.compile(r"^(packs?|packets?|pkts?|jars?|bottles?|pouch(es)?|box(es)?|dabba|dabbe|pack[ae]t)$", re.I)
+GRAM_WORDS = re.compile(r"^(g|gm|gms|grams?)$", re.I)
+
+
+def main_pack(conn, product_id: int) -> dict | None:
+    """The pack she sells most of this product in (her first active pack size)."""
+    return row(conn.execute("SELECT * FROM skus WHERE product_id=? AND active=1 ORDER BY id", (product_id,)))
+
+
+def to_product_units(conn, p: dict, qty: float, unit: str | None) -> float:
+    """She may say '10 packets' or '2.5 kilo' or '500 grams'. Stock is kept in the product's unit."""
+    u = (unit or "").strip().lower()
+    if u and PACK_WORDS.match(u):
+        pk = main_pack(conn, p["id"])
+        if not pk:
+            raise BusinessRuleError(f"{p['name']} has no pack size yet. Say the amount in {p['unit']}.")
+        return round(qty * pk["qty"], 3)
+    if u and GRAM_WORDS.match(u) and p["unit"] == "kg":
+        return round(qty / 1000, 3)
+    return qty
+
+
+def in_packs(conn, product_id: int, qty: float) -> str:
+    """'10 packs of 250g' for a quantity, so she hears it the way her customers order it."""
+    pk = main_pack(conn, product_id)
+    if not pk or pk["qty"] <= 0:
+        return ""
+    n = qty / pk["qty"]
+    return f"{n:g} packs of {pk['label']}" if abs(n - round(n)) < 1e-6 else f"about {math.floor(n)} packs of {pk['label']}"
+
+
+def recent_batch(conn, product_id: int, minutes: int = 10) -> dict | None:
+    """The batch of this product recorded in the last few minutes, if nothing has been sold from it."""
+    since = (now() - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+    return row(conn.execute(
+        "SELECT * FROM batches b WHERE product_id=? AND status='active' AND created_at>=? "
+        "AND NOT EXISTS (SELECT 1 FROM allocations a WHERE a.batch_id=b.id) ORDER BY id DESC",
+        (product_id, since)))
+
+
+def correct_batch(conn, seller_id: str, product_name: str, qty: float) -> dict:
+    """She says the amount just recorded was wrong: change that batch, don't add another."""
+    p = find_product(conn, seller_id, product_name)
+    b = recent_batch(conn, p["id"], minutes=60)
+    if not b:
+        raise BusinessRuleError(f"There is no {p['name']} batch recorded in the last hour to correct. "
+                                "If she counted her stock, use the stock count instead.")
+    if qty <= 0:
+        raise BusinessRuleError("The batch quantity must be more than zero.")
+    conn.execute("UPDATE batches SET qty_made=?, qty_left=? WHERE id=?", (qty, qty, b["id"]))
+    log_event(conn, seller_id, "batch", f"Batch {b['code']} corrected from {b['qty_made']:g} to {qty:g} {p['unit']} "
+                                        f"of {p['name']}.")
+    filled = fill_waiting(conn, p["id"])
+    return {"id": b["id"], "code": b["code"], "product": p["name"], "qty": qty, "before": b["qty_made"],
+            "unit": p["unit"], "best_before": b["best_before"], "filled_orders": filled, "corrected": True}
 
 
 def fill_waiting(conn, product_id: int) -> list[int]:
