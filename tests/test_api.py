@@ -83,3 +83,13 @@ def test_whatsapp_verify():
         r = c.get("/webhooks/whatsapp", params={"hub.mode": "subscribe", "hub.verify_token": "didi-verify",
                                                 "hub.challenge": "123"})
         assert r.text == "123"
+
+
+def test_health_endpoint(seeded):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    r = TestClient(app).get("/health")
+    assert r.status_code == 200
+    b = r.json()
+    assert b["ok"] is True and b["checks"]["database"] == "ok"
+    assert b["checks"]["scheduler"] == "disabled"       # tests run without the scheduler

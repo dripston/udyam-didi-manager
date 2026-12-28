@@ -3,9 +3,11 @@
 Run:  uv run uvicorn app.main:app --port 8000
 """
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import config, db, limits, scheduler
@@ -45,6 +47,7 @@ async def lifespan(app: FastAPI):
         from .services import messaging
         threading.Thread(target=messaging.telegram, args=("getMe",), daemon=True).start()
     sched = None if config.env("DIDI_DISABLE_SCHEDULER") else scheduler.start()
+    app.state.scheduler = sched
     yield
     if sched:
         sched.shutdown(wait=False)
@@ -65,6 +68,36 @@ _DIST = config.ROOT / "frontend" / "dist"
 if _DIST.exists():
     from fastapi.staticfiles import StaticFiles
     app.mount("/app", StaticFiles(directory=_DIST, html=True), name="app")
+
+
+_STARTED = time.time()
+
+
+@app.get("/health")
+def health_check():
+    """Deeper than `/`: the database answers and the scheduler (morning calls) is running.
+    503 when either is broken, so an uptime monitor can alert. No external calls, no personal data."""
+    from .services import messaging, sarvam_calls
+    checks: dict[str, str] = {}
+    try:
+        with db.tx() as c:
+            c.execute("SELECT 1 FROM sellers LIMIT 1").fetchall()
+        checks["database"] = "ok"
+    except Exception as e:                           # noqa: BLE001 - report, don't crash the probe
+        checks["database"] = f"error: {type(e).__name__}"
+    sched = getattr(app.state, "scheduler", None)
+    if config.env("DIDI_DISABLE_SCHEDULER"):
+        checks["scheduler"] = "disabled"
+    else:
+        checks["scheduler"] = "ok" if sched and sched.running else "not running"
+    healthy = checks["database"] == "ok" and checks["scheduler"] in ("ok", "disabled")
+    body = {"ok": healthy, "service": "udyam-didi", "version": app.version,
+            "commit": (config.env("RENDER_GIT_COMMIT") or "")[:7] or None,
+            "uptime_s": int(time.time() - _STARTED), "checks": checks,
+            "sarvam_calls": "live" if sarvam_calls.platform_enabled() else "not configured",
+            "telegram": "live" if config.TELEGRAM_BOT_TOKEN else "not configured",
+            "whatsapp": "live" if messaging.whatsapp_enabled() else "simulated"}
+    return JSONResponse(body, status_code=200 if healthy else 503)
 
 
 @app.get("/")
