@@ -5,7 +5,7 @@ agent turns into natural speech in her language. Numbers are computed here, neve
 """
 from datetime import date, timedelta
 
-from ..db import rows, today
+from ..db import now, rows, today
 from . import inventory, orders, safety
 
 
@@ -208,9 +208,15 @@ def answer(conn, seller_id: str, topic: str, product_name: str | None = None) ->
 
 
 def due_for_call(conn, now_hhmm: str) -> list[dict]:
-    """Sellers whose briefing time has come and who have not had a briefing call today."""
+    """Sellers whose briefing time has come and who have not had a briefing call today.
+    A shop that signed up today gets its first briefing tomorrow (its setup call is today), and no
+    briefing is placed within 15 minutes of any other call to her: two calls at once ring busy."""
     t = today().isoformat()
+    recent = (now() - timedelta(minutes=15)).isoformat(timespec="seconds")
     return rows(conn.execute(
-        "SELECT * FROM sellers s WHERE s.phone NOT LIKE 'old:%' AND s.call_time<=? AND NOT EXISTS (SELECT 1 FROM calls c "
-        "WHERE c.seller_id=s.id AND c.kind='briefing' AND substr(c.created_at,1,10)=?)",
-        (now_hhmm, t)))
+        "SELECT * FROM sellers s WHERE s.phone NOT LIKE 'old:%' AND s.call_time<=? "
+        "AND substr(s.created_at,1,10)<? "
+        "AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.seller_id=s.id AND c.kind='briefing' "
+        "                AND substr(c.created_at,1,10)=?) "
+        "AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.seller_id=s.id AND c.created_at>=?)",
+        (now_hhmm, t, t, recent)))
